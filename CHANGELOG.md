@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **Breaking: `Primitive::format` is removed**, with `Primitive::with_format`. A primitive's format always followed from its name, `uuid::Uuid` is a UUID, and the generators already read it from a table of names for a schema without it; that table is now the only source. The schema JSON stays at format 1: a 0.26 schema's `format` keys are ignored, and a 0.26 reader derives the format from the name, as it did for a schema without them. A primitive of your own no longer declares a format in the schema: map it in the tool instead, such as a TypeScript type override.
+
 ## 0.27.0-alpha.0
 
 ### Added
