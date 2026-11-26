@@ -2,9 +2,22 @@
 
 ## Unreleased
 
+### Added
+
+- **`reflectapi::Bounded<T, MIN, MAX>`**, and `BoundedMax<T, MAX>` for an upper bound only: a string or collection whose length is within `MIN..=MAX`. A request with another length fails to deserialize, so it's rejected with HTTP 400 before the handler runs. Strings count characters, collections count entries. Every generated client checks the bounds before sending. See [Lengths](https://reflectapi.rs/concepts/types.html#lengths).
+  - **TypeScript:** a type of its own, made with `bounded(value, MIN, MAX)`, which throws a `BoundsError`, or `bounded.try`, which returns a `Result`. A plain value or other bounds don't compile.
+  - **Python:** Pydantic `min_length`/`max_length` on the field.
+  - **Rust client:** `reflectapi::Bounded` itself.
+  - **OpenAPI:** `minLength`/`maxLength`, `minItems`/`maxItems` or `minProperties`/`maxProperties`.
+- **Fixed-size arrays are checked in every client**: `[T; N]` gets `Field(min_length=N, max_length=N)` in Python and `minItems`/`maxItems` in OpenAPI, and the TypeScript client has `fixedSizeArray(items, N)` (and `fixedSizeArray.try`) to check an array built at runtime, instead of an unchecked cast.
+
 ### Changed
 
 - **Breaking: `Primitive::format` is removed**, with `Primitive::with_format`. A primitive's format always followed from its name, `uuid::Uuid` is a UUID, and the generators already read it from a table of names for a schema without it; that table is now the only source. The schema JSON stays at format 1: a 0.26 schema's `format` keys are ignored, and a 0.26 reader derives the format from the name, as it did for a schema without them. A primitive of your own no longer declares a format in the schema: map it in the tool instead, such as a TypeScript type override.
+
+### Fixed
+
+- **TypeScript: a distinct type over another distinct type is its own type.** Every brand shared one key, so `OrderId` and `ShopId`, both over a distinct `ProductId`, were assignable to each other, and `__Wire` of either was `unknown`, so a type override reaching it was checked against nothing. Each brand is now a key named for its type, holding the plain value's type: brands nest, and `__Wire` finds the wire type at any depth. `Bounded` uses the same brand, named for its bounds.
 
 ## 0.27.0-alpha.0
 
