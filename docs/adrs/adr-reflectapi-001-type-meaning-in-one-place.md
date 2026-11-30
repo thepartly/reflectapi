@@ -7,120 +7,137 @@ last-reviewed: 2026-11-30
 
 # adr-reflectapi-001 — Decide what a type means in one place
 
-> **Every tool that reads a reflectapi schema (each client generator, OpenAPI and `reflectapi diff`) learns what a type means from one shared layer, instead of each keeping its own list.**
+> **Each tool that reads a reflectapi schema learns what a type means from one shared layer, instead of restating it; each generator keeps only how its language writes that meaning.**
 
 ## Problem
 
-Generators, OpenAPI and `reflectapi diff` each need to know what a type means: that `uuid::Uuid` is a string that is never `null`, or that a key may be absent. That knowledge is written separately in about six places, keyed by type name, and the copies drift, so tools disagree about the same schema.
+The client generators, the OpenAPI generator and `reflectapi diff` each need to know what a type means: that `uuid::Uuid` is a string that is never `null`, how wide a `u64` is, whether a key may be absent. Each restates these facts in its own lists, keyed by type name, so a tool that misses or miscopies a rule reports the wrong thing about a schema. Diff has already done so.
 
 <details>
-<summary>Where the knowledge lives, and the drift it has caused</summary>
+<summary>Where the facts are restated, and the wrong answers so far</summary>
 
-On `main` at `1460780e`:
+Distinct type names in each place, outside tests, on `main` at `1460780e`:
 
-| Where | Decides | Type names it lists |
+| Where | What it decides | Names |
 |---|---|---|
-| `wire::nullability` | types that never read `null` | 53 |
-| `codegen::python`, `typescript`, `openapi`, `rust` | each language's type, plus facts each restates | 48, 26, 26, 10 |
+| `wire::nullability` | which types read `null` (48 never do) | 61 |
 | `wire::format` | a string's format, an integer's width | 17 |
-| `diff` (#256) | its own lists of strings, maps, integers, nullables | — |
-| `Primitive.format` (#241) | the format again, as schema data | — |
+| `codegen::python`, `typescript`, `openapi`, `rust` | each language's type, plus restated facts such as TypeScript's integer bounds | 56 (47 in its mapping table), 26, 26, 10 |
+| `codegen::schema::symbol` | which names come from other crates | 17 |
+| `diff` ([#256](https://github.com/thepartly/reflectapi/pull/256), open) | its own lists of strings, maps, integers, nullables | — |
+| `Primitive.format` ([#241](https://github.com/thepartly/reflectapi/pull/241)) | the format again, as schema data | — |
 
-#256 reported a newtype becoming its field as breaking, because its resolver didn't share the generators' rules. The [schema-holds-data proposal](../proposals/schema-holds-data.md) shows #256 misjudging `Bounded` for the same reason.
+- **Diff misjudged a newtype:** at `b6e777eb`, #256 reported `struct PetId(u32)` becoming `u32` as breaking. The generators' rule (`wire::shape::wrapped_field`) was out of its reach, in another crate. It was fixed in `8f5d4d7d` by copying the rule into diff.
+- **Diff would misjudge `Bounded`,** for the same reason ([proposal](../proposals/schema-holds-data.md#where-the-length-rules-live)).
+- On `main`, the restated copies agree today.
 
 </details>
 
 ## Decision
 
-**C — one lowering into a shared representation.**
+**C — one shared table first, then one shared representation, gated on OpenAPI.**
 
-- `reflectapi-schema` stays data: what the Rust types and serde attributes say (as #266 proposes).
-- A lowering in `reflectapi` builds one scalar registry (what each type name means), the wire facts and the constraints, and resolves every reference once, into an IR that grows out of today's `SemanticSchema`.
-- The TypeScript, Python and Rust generators, OpenAPI and diff read the IR. Each generator keeps only its language's type mapping and its clients' overrides; the builder keeps the few wire facts it uses.
-- `Primitive.format` stays until a follow-up ADR decides how a user's own type declares its meaning.
+- `reflectapi-schema` stays data: what the Rust types and serde attributes say, as [#266](https://github.com/thepartly/reflectapi/pull/266) proposes.
+- One registry in `reflectapi` says what each type name means (kind, format, width), and every tool reads it, with `wire`'s rules for how serde lays a type out.
+- Then a lowering builds an IR: the schema with each reference resolved once. It is built before any generator reshapes the schema, and keeps request and response types apart, so diff judges what serde writes. OpenAPI moves onto it first. If OpenAPI still reads the raw schema for most of its rendering, we stop at the registry and amend this ADR.
+- `Primitive.format` stays until follow-up 1.
 
-A fact about a type is then written once, not in six lists, so clients, OpenAPI and diff can't disagree.
+Facts are written once, and if the gate passes, every tool also walks the schema the same way.
 
 ```mermaid
 flowchart TB
-  schema["reflectapi-schema: data"] --> lower["reflectapi::semantic: registry, wire facts, constraints"]
-  lower --> ir["IR"]
-  ir --> ts["TypeScript"] & py["Python"] & rs["Rust"] & oa["OpenAPI"] & diff["diff"]
+  schema["reflectapi-schema: data"] --> lower["lowering: registry and wire rules"]
+  lower --> ir["IR: references resolved, per direction"]
+  ir --> oa["OpenAPI (the gate)"] & diff["diff"] & gen["TypeScript, Python, Rust"]
 ```
+
+Arrows point from what is read to its reader.
 
 ## Vision and bets
 
-One place decides what every type means, so a new tool, or a new kind of meaning such as a length limit, is added once and every client agrees.
+A new tool, or a new kind of meaning such as a length limit, is then added in one place, and every tool picks it up.
 
 <details>
 <summary>What we know and bet</summary>
 
 **We know**
 
-- **Six parallel lists:** counted above, at `1460780e`.
-- **Drift has caused wrong answers:** #256's newtype and `Bounded` misjudgments, above.
-- **One `format` field can't express every wire form:** `uuid::Uuid` is a string in JSON and 16 bytes in MessagePack, because its `Serialize` checks `is_human_readable()` (proposal, change 4).
-- **Only TypeScript can map a user's type:** #262's overrides. OpenAPI's and Python's configs have no mapping hook.
-- **Only Python reads `SemanticSchema`,** and only for ordering ([Architecture](../src/architecture.md)).
-- **Others separate identity from detail:** OpenAPI's [format registry](https://spec.openapis.org/registry/format), Smithy's [traits](https://smithy.io/spec/core.html) and TypeSpec's [scalars](https://typespec.io/docs/language-basics/scalars/) give a type a name and a base type, with constraints and wire details as data attached to it.
+- **Both of diff's misjudgments came from not reaching the shared rules:** the registry and helpers fix them without an IR.
+- **Shared helpers have shipped five times:** #203, #204, #211, #263 and #265. `SemanticSchema`, the IR direction since #96, is read only by Python, for ordering, imports and naming ([Architecture](../src/architecture.md)).
+- **Generators reshape before rendering:** two consolidation rules (`Schema::consolidate_types` and `TypeConsolidationStage`), `relax_deprecated_response_fields`, Python's `PhantomData` stripping, OpenAPI's inlined generics. Diff must judge the schema before these.
+- **Only TypeScript maps a user's type to another type** (#262's overrides); Rust can reuse it through `shared_modules`; OpenAPI and Python can't.
+- **Others give a type a name and a base type, with constraints as data:** the OpenAPI [format registry](https://spec.openapis.org/registry/format) with JSON Schema keywords, [Smithy](https://smithy.io/2.0/spec/constraint-traits.html), [TypeSpec](https://typespec.io/docs/language-basics/scalars/).
 
 **We bet**
 
-- **One IR serves every backend:** wrong if, once moved, a backend still reads the raw schema for most of its rendering.
-- **Backends move one at a time without changing output:** the snapshots and the conformance suite catch a regression. Wrong if a move needs output changes beyond bug fixes.
+- **Helpers leave each tool to walk the schema itself** (resolve references, substitute generics, follow fallbacks, unwrap newtypes) and to remember to call them, which is where drift comes from next. Wrong if, after the registry lands, OpenAPI's raw-schema reads are mostly rendering data: then B is enough.
 
 </details>
 
 ## Options
 
-Judged on: one source of truth, describing a user's own type, keeping the schema minimal, cost.
+Judged on: how much tools share, and cost.
 
-### A — Meaning as data in the schema
+### B — Shared registry and helpers, no IR
 
-`Primitive.format` (#241), plus fields for constraints. Tools read fields, not names.
+#266 carried through: tools call shared functions on the raw schema.
 
-- ➕ A user's own type describes itself, and every tool reads it.
-- ➖ Restates what a built-in's name says, so tools need rules for both, and one `format` can't express a form that differs by serialization format.
+- ➕ Fixes the wrong answers so far, at the least cost, in the way that has shipped before.
 
-### B — Names only, tables in the tools
+### ✅ C — B, then an IR, gated on OpenAPI (chosen)
 
-#266 as proposed: `Primitive.format` removed; `reflectapi::wire` and `contract` keep tables keyed by name.
+- ➕ Tools share how the schema is walked as well as what types mean.
+- ➖ The most work, and #96's move to an IR has stalled once; the gate bounds it.
 
-Wins if drift stays rare: it is the smallest step, and C builds on it.
-
-### ✅ C — One lowering into a shared representation (chosen)
-
-B's direction carried through: the tables become one registry, and every tool reads the IR it builds.
-
-- ➕ Each fact is written once; diff judges a change as the generators render it.
-- ➖ The most work: each backend is moved onto the IR in turn, and the IR becomes an internal API they all depend on.
+Where a user's own type's meaning is stored (schema data, as #241, or a mapping) is follow-up 1, not this decision; the registry takes either.
 
 ## Consequences
 
-- Until the migration ends, some backends read the IR and some the raw schema.
-- Changing the IR's shape touches every backend.
-- #266's module moves land as they are; its removal of `Primitive.format` waits for follow-up 1.
-- Two follow-up ADRs: (1) how a user's own type declares its meaning; (2) const arguments as typed data, `{"const": 32}` rather than a reference named `"32"`, ideally before `Bounded` ships.
+- Until the last generator moves, tools read two sources.
+- Changing the IR's shape touches every tool that reads it.
+- This answers [#129](https://github.com/thepartly/reflectapi/issues/129)'s open question: shared meaning reaches tools through an IR, if the gate passes.
+- Two follow-up ADRs: (1) how a user's own type declares its meaning; (2) const generic arguments as typed data, decided before `Bounded` ships.
 
 ## Risks
 
-- **The migration stalls halfway** (medium probability, medium impact): two paths to maintain. Mitigation: each phase deletes what it replaces.
-- **The IR is shaped for the first backends** (medium, low): later ones work around it. Mitigation: OpenAPI and diff go first; they need the most meaning.
+### High impact: diff judges a reshaped schema
+
+A breaking change could ship as compatible. Mitigation: the lowering runs before any reshaping and keeps directions apart.
+
+### Medium impact: the migration stalls halfway
+
+Probability high, given #96. Mitigation: the gate, and each step deletes what it replaces.
 
 ## Evidence to revisit
 
-- A backend moved onto the IR still reads the raw schema for most rendering.
-- No user declares their own primitive types: follow-up 1 is then moot.
-- A MessagePack client lands: forms per serialization format move into the registry.
+- Changes to the IR's shape come more often than the drift they prevent.
 
 ## Delivery plan
 
-1. `wire` and `contract` live in `reflectapi` (#266's moves).
-2. Diff lives in `reflectapi` and reads them; its own lists are gone.
-3. One scalar registry; nullability, format, length and diff read it, and their lists are gone.
-4. OpenAPI and diff read the IR, then Python, TypeScript and Rust, each dropping its raw-schema reads.
+Before it starts: #266's `wire` and `contract` moves land on their own, with snapshots unchanged; its removal of `Primitive.format` and its `Bounded` wait for the follow-ups.
 
-## Open questions
+1. One registry says what each type name means; nullability, format and the generators' restated facts read it.
+2. `reflectapi diff` ships from `reflectapi`, reading the registry and `wire`.
+3. OpenAPI reads the IR (the gate).
+4. Diff, Python, TypeScript and Rust read the IR; only the lowering reads the raw schema.
 
-- Does the IR extend `SemanticSchema` or replace it?
-- Do users have their own primitives with formats that reach OpenAPI or Python clients?
+<details>
+<summary>Work and checks per step</summary>
+
+1. Turn `contract`'s nullability and format (and length, if `Bounded` has shipped) into registry lookups, and add the string, map and integer facts diff needs. Replace restated facts such as TypeScript's decoder integer bounds. Check: no snapshot changes; a test that every name the registry knows is mapped by each generator, consistently with its kind.
+2. Rebase #256 as `reflectapi::diff` behind a `diff` feature, with `contract` built for it. Replace its own lists with registry calls. Check: #256's tests pass, plus a newtype becoming its field, and the proposal's `Bounded` cases.
+3. Decide whether the IR extends or replaces `SemanticSchema`; its single consolidated type map can't keep directions apart. Lower once; OpenAPI renders from it, with consolidation and inlining as its own passes. Check: snapshots and the conformance suite unchanged apart from listed fixes. Stop condition: OpenAPI still reads the raw schema for most of its rendering.
+4. Move diff's resolver, then Python, TypeScript and Rust, deleting each one's raw-schema walks. Check: as in step 3.
+
+</details>
+
+<details>
+<summary>Review record (for review agents, not for human reviewers)</summary>
+
+- **Settled:** the IR was chosen without weighing registry plus helpers — B is now an option with its pro, and C is gated on OpenAPI (Decision, Options).
+- **Settled:** one IR conflicts with diff's per-direction needs and the generators' reshaping — the lowering runs before reshaping and keeps directions apart (Decision, Risks).
+- **Settled:** the stall risk was rated too low — now high, with the gate as mitigation (Risks).
+- **Settled:** meaning-as-schema-data was a false alternative to C — moved to follow-up 1 (Options).
+- **Settled:** the headline over-promised — generators keep their language mappings (preamble).
+
+</details>
