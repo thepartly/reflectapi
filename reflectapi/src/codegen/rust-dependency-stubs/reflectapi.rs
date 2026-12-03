@@ -29,4 +29,7 @@ pub struct Infallible {}
 mod maybe_send;
 pub use maybe_send::MaybeSend;
 
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Bounded<T, const MIN: usize, const MAX: usize>(T);
+
 pub mod rt;
