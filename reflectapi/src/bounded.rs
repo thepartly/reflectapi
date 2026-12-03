@@ -191,37 +191,49 @@ impl<const MIN: usize, const MAX: usize> TryFrom<&str> for Bounded<String, MIN, 
     }
 }
 
+/// `length` is `usize`, the type of `MIN` and `MAX`, as the caller's side reflects it.
 fn reflectapi_type_bounded<const MIN: usize, const MAX: usize>(
     schema: &mut crate::Typespace,
     inner: crate::TypeReference,
+    length: crate::TypeReference,
 ) -> crate::TypeReference {
     let type_name = "reflectapi::Bounded";
     if schema.reserve_type(type_name) {
         let type_def = crate::Primitive::new(
             type_name.into(),
             "A string or collection whose length is within MIN..=MAX, inclusive: characters for strings, entries for collections. A request with another length is rejected with HTTP 400.".into(),
-            vec!["T".into(), "MIN".into(), "MAX".into()],
+            vec![
+                "T".into(),
+                crate::TypeParameter::from("MIN").with_const(length.clone()),
+                crate::TypeParameter::from("MAX").with_const(length),
+            ],
             Some(crate::TypeReference::new("T", Vec::new())),
         );
         schema.insert_type(type_def.into());
     }
     crate::TypeReference::new(
         type_name,
-        vec![inner, MIN.to_string().into(), MAX.to_string().into()],
+        vec![
+            inner.into(),
+            crate::TypeArgument::Const(MIN as i128),
+            crate::TypeArgument::Const(MAX as i128),
+        ],
     )
 }
 
 impl<T: crate::Input, const MIN: usize, const MAX: usize> crate::Input for Bounded<T, MIN, MAX> {
     fn reflectapi_input_type(schema: &mut crate::Typespace) -> crate::TypeReference {
         let inner = T::reflectapi_input_type(schema);
-        reflectapi_type_bounded::<MIN, MAX>(schema, inner)
+        let length = <usize as crate::Input>::reflectapi_input_type(schema);
+        reflectapi_type_bounded::<MIN, MAX>(schema, inner, length)
     }
 }
 
 impl<T: crate::Output, const MIN: usize, const MAX: usize> crate::Output for Bounded<T, MIN, MAX> {
     fn reflectapi_output_type(schema: &mut crate::Typespace) -> crate::TypeReference {
         let inner = T::reflectapi_output_type(schema);
-        reflectapi_type_bounded::<MIN, MAX>(schema, inner)
+        let length = <usize as crate::Output>::reflectapi_output_type(schema);
+        reflectapi_type_bounded::<MIN, MAX>(schema, inner, length)
     }
 }
 
@@ -293,8 +305,26 @@ mod tests {
         let type_ref =
             <BoundedMax<Vec<u32>, 500> as crate::Input>::reflectapi_input_type(&mut typespace);
         assert_eq!(type_ref.name, "reflectapi::Bounded");
-        let args: Vec<&str> = type_ref.arguments.iter().map(|a| a.name.as_str()).collect();
-        assert_eq!(args, ["std::vec::Vec", "0", "500"]);
+        assert_eq!(
+            type_ref.arguments,
+            [
+                crate::TypeReference::new("std::vec::Vec", vec!["u32".into()]).into(),
+                crate::TypeArgument::Const(0),
+                crate::TypeArgument::Const(500),
+            ]
+        );
+
+        // The definition says `MIN` and `MAX` take `usize` values.
+        let definition = typespace.get_type("reflectapi::Bounded").unwrap();
+        let parameters: Vec<_> = definition
+            .parameters()
+            .map(|p| (p.name(), p.const_type().map(|t| t.name())))
+            .collect();
+        assert_eq!(
+            parameters,
+            [("T", None), ("MIN", Some("usize")), ("MAX", Some("usize"))]
+        );
+        assert!(typespace.has_type("usize"));
 
         // Codegens that don't know it see the wrapped type.
         let fallback = type_ref.fallback_once(&typespace).unwrap();
@@ -303,8 +333,14 @@ mod tests {
         // A second instantiation reuses the definition.
         let type_ref =
             <Bounded<String, 1, 10> as crate::Input>::reflectapi_input_type(&mut typespace);
-        let args: Vec<&str> = type_ref.arguments.iter().map(|a| a.name.as_str()).collect();
-        assert_eq!(args, ["std::string::String", "1", "10"]);
+        assert_eq!(
+            type_ref.arguments,
+            [
+                "std::string::String".into(),
+                crate::TypeArgument::Const(1),
+                crate::TypeArgument::Const(10),
+            ]
+        );
     }
 
     #[test]

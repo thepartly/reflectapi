@@ -1,9 +1,10 @@
 ---
 source: reflectapi-demo/src/tests/basic.rs
+assertion_line: 487
 expression: schema
 ---
 {
-  "format_version": 1,
+  "format_version": 2,
   "name": "",
   "functions": [
     {
@@ -609,7 +610,7 @@ expression: schema
                     "name": "u8"
                   },
                   {
-                    "name": "3"
+                    "const": 3
                   }
                 ]
               },
@@ -730,7 +731,10 @@ expression: schema
             "name": "T"
           },
           {
-            "name": "N"
+            "name": "N",
+            "const": {
+              "name": "usize"
+            }
           }
         ],
         "fallback": {
@@ -1851,7 +1855,7 @@ expression: schema
                     "name": "u8"
                   },
                   {
-                    "name": "3"
+                    "const": 3
                   }
                 ]
               },
@@ -1972,7 +1976,10 @@ expression: schema
             "name": "T"
           },
           {
-            "name": "N"
+            "name": "N",
+            "const": {
+              "name": "usize"
+            }
           }
         ],
         "fallback": {

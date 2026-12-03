@@ -40,7 +40,13 @@ fn replace_specific_type_ref_by_generic_for_type_ref(
         .iter_mut()
         .zip(unresolved_with_generics.arguments.iter())
     {
-        replace_specific_type_ref_by_generic_for_type_ref(t.0, t.1, declaring_type_parameters);
+        if let (TypeArgument::Type(this), TypeArgument::Type(unresolved)) = t {
+            replace_specific_type_ref_by_generic_for_type_ref(
+                this,
+                unresolved,
+                declaring_type_parameters,
+            );
+        }
     }
 }
 
@@ -149,15 +155,15 @@ mod tests {
         let mut resolved = TypeReference::new(
             "Vec2",
             vec![
-                TypeReference::new("Vec", vec!["u8".into()]),
-                TypeReference::new("Vec", vec!["u16".into(), "u8".into()]),
+                TypeReference::new("Vec", vec!["u8".into()]).into(),
+                TypeReference::new("Vec", vec!["u16".into(), "u8".into()]).into(),
             ],
         );
         let unresolved = TypeReference::new(
             "Vec",
             vec![
-                TypeReference::new("Vec", vec!["T".into()]),
-                TypeReference::new("Vec", vec!["U".into(), "T".into()]),
+                TypeReference::new("Vec", vec!["T".into()]).into(),
+                TypeReference::new("Vec", vec!["U".into(), "T".into()]).into(),
             ],
         );
         let declaring_type_parameters = vec![TypeParameter::from("T"), TypeParameter::from("U")];
@@ -171,8 +177,8 @@ mod tests {
             TypeReference::new(
                 "Vec2",
                 vec![
-                    TypeReference::new("Vec", vec!["T".into()]),
-                    TypeReference::new("Vec", vec!["U".into(), "T".into()])
+                    TypeReference::new("Vec", vec!["T".into()]).into(),
+                    TypeReference::new("Vec", vec!["U".into(), "T".into()]).into()
                 ]
             )
         );
@@ -183,21 +189,22 @@ mod tests {
         let mut resolved = TypeReference::new(
             "Vec2",
             vec![
-                TypeReference::new("Vec", vec!["u8".into()]),
-                TypeReference::new("Vec", vec!["u16".into(), "u8".into()]),
+                TypeReference::new("Vec", vec!["u8".into()]).into(),
+                TypeReference::new("Vec", vec!["u16".into(), "u8".into()]).into(),
             ],
         );
         let unresolved = TypeReference::new(
             "Vec",
             vec![
-                TypeReference::new("T", vec![]),
+                TypeReference::new("T", vec![]).into(),
                 TypeReference::new(
                     "Vec",
                     vec![
-                        TypeReference::new("U", vec![]),
-                        TypeReference::new("X", vec![]),
+                        TypeReference::new("U", vec![]).into(),
+                        TypeReference::new("X", vec![]).into(),
                     ],
-                ),
+                )
+                .into(),
             ],
         );
         let declaring_type_parameters = vec![TypeParameter::from("T"), TypeParameter::from("U")];
@@ -211,8 +218,8 @@ mod tests {
             TypeReference::new(
                 "Vec2",
                 vec![
-                    TypeReference::new("T", vec![]),
-                    TypeReference::new("Vec", vec!["U".into(), "u8".into()])
+                    TypeReference::new("T", vec![]).into(),
+                    TypeReference::new("Vec", vec!["U".into(), "u8".into()]).into()
                 ]
             )
         );
@@ -223,7 +230,7 @@ mod tests {
         let mut resolved = TypeReference::new("GenericStruct", vec!["A".into()]);
         let unresolved = TypeReference::new(
             "GenericStruct",
-            vec![TypeReference::new("GenericStruct", vec!["u8".into()])],
+            vec![TypeReference::new("GenericStruct", vec!["u8".into()]).into()],
         );
         let declaring_type_parameters = vec![TypeParameter::from("A")];
         replace_specific_type_ref_by_generic_for_type_ref(

@@ -17,7 +17,13 @@
 
 ### Changed
 
-- **Breaking: `Primitive::format` is removed**, with `Primitive::with_format`. A primitive's format always followed from its name, `uuid::Uuid` is a UUID, and the generators already read it from a table of names for a schema without it; that table is now the only source. The schema JSON stays at format 1: a 0.26 schema's `format` keys are ignored, and a 0.26 reader derives the format from the name, as it did for a schema without them. A primitive of your own no longer declares a format in the schema: map it in the tool instead, such as a TypeScript type override.
+- **Breaking: a const generic's value is a type argument of its own, and the schema format is 2.** `[u8; 3]` was `std::array::Array` with the arguments `u8` and a reference to a type named `"3"`, so every reader had to parse a name to tell a value from a type, and walks over the types, renames included, took `"3"` for one. `TypeReference::arguments` is now `Vec<TypeArgument>`, each a `Type(TypeReference)` or a `Const(i128)`, written in JSON as `{"const": 3}`:
+  - **Definitions:** a const parameter says the type of its value, as `TypeParameter::const_type`, written `{"name": "N", "const": {"name": "usize"}}`. `[T; N]`'s `N` and `Bounded`'s `MIN` and `MAX` are `usize`.
+  - **`build()` refuses a reference whose arguments don't fit the parameters of the type it names:** a type where a parameter takes a value, a value where it takes a type, or a different number of them. A lifetime parameter, such as `'a`, takes none.
+  - **Schema JSON:** format 2, since a format 1 reader can't read `{"const": 3}`; it refuses the schema and says to upgrade. A format 1 schema still reads, its numeric argument names as values.
+  - **Migrating:** pass a reference as an argument with `.into()`, as in `TypeReference::new(name, vec![inner.into()])`, and write a value as `TypeArgument::Const(n)`. To walk the types an argument holds, use `TypeReference::type_arguments()`, or `type_argument(i)` for one.
+  - **Generated clients and OpenAPI are unchanged.**
+- **Breaking: `Primitive::format` is removed**, with `Primitive::with_format`. A primitive's format always followed from its name, `uuid::Uuid` is a UUID, and the generators already read it from a table of names for a schema without it; that table is now the only source. This alone needs no new schema format: a 0.26 schema's `format` keys are ignored, and a 0.26 reader derives the format from the name, as it did for a schema without them. A primitive of your own no longer declares a format in the schema: map it in the tool instead, such as a TypeScript type override.
 
 ### Fixed
 

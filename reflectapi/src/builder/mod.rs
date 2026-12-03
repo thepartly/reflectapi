@@ -493,6 +493,7 @@ where
         self.errors.extend(validate_deprecation_dates(&self.schema));
         self.errors.extend(validate_flattened_options(&self.schema));
         self.errors.extend(validate_untagged_units(&self.schema));
+        self.errors.extend(validate_type_arguments(&self.schema));
 
         let (mut schema, routers) = self.into_parts()?;
         schema.consolidate_types();
@@ -813,14 +814,18 @@ fn drop_arguments(type_ref: &mut crate::TypeReference, dropped: &HashMap<String,
     if let Some(unused) = dropped.get(&type_ref.name) {
         remove_positions(&mut type_ref.arguments, unused);
     }
-    for argument in &mut type_ref.arguments {
+    for argument in type_ref
+        .arguments
+        .iter_mut()
+        .filter_map(crate::TypeArgument::as_type_mut)
+    {
         drop_arguments(argument, dropped);
     }
 }
 
 fn collect_names<'a>(type_ref: &'a crate::TypeReference, names: &mut BTreeSet<&'a str>) {
     names.insert(&type_ref.name);
-    for argument in &type_ref.arguments {
+    for argument in type_ref.type_arguments() {
         collect_names(argument, names);
     }
 }
@@ -859,7 +864,7 @@ fn reachable_types<'a>(
     let mut seen = BTreeSet::new();
     let mut pending: Vec<crate::TypeReference> = roots.cloned().collect();
     while let Some(type_ref) = pending.pop() {
-        pending.extend(type_ref.arguments.iter().cloned());
+        pending.extend(type_ref.type_arguments().cloned());
         if !seen.insert(type_ref.name.clone()) {
             continue;
         }
@@ -1003,6 +1008,126 @@ fn validate_untagged_units(schema: &crate::Schema) -> Vec<BuildError> {
         .collect()
 }
 
+/// Rejects a reference whose arguments don't fit the parameters of the type it
+/// names: a type where a parameter takes a const generic's value, a value where
+/// it takes a type, or a different number of them. A lifetime parameter takes
+/// no argument. Generators can then rely on each argument being what its
+/// parameter takes.
+fn validate_type_arguments(schema: &crate::Schema) -> Vec<BuildError> {
+    let mut errors = BTreeSet::new();
+    for typespace in [&schema.input_types, &schema.output_types] {
+        for ty in typespace.types() {
+            let enclosing: Vec<&crate::TypeParameter> = ty.parameters().collect();
+            let references: Vec<(String, &crate::TypeReference)> = match ty {
+                crate::Type::Struct(s) => s
+                    .fields()
+                    .map(|f| (format!("`{}.{}`", ty.name(), f.serde_name()), &f.type_ref))
+                    .collect(),
+                crate::Type::Enum(e) => e
+                    .variants()
+                    .flat_map(|v| {
+                        v.fields().map(move |f| {
+                            (
+                                format!("`{}.{}.{}`", ty.name(), v.name(), f.serde_name()),
+                                &f.type_ref,
+                            )
+                        })
+                    })
+                    .collect(),
+                crate::Type::Primitive(p) => p
+                    .fallback()
+                    .map(|fallback| (format!("`{}`'s fallback", ty.name()), fallback))
+                    .into_iter()
+                    .collect(),
+            };
+            for (location, type_ref) in references {
+                check_type_arguments(type_ref, &enclosing, typespace, &location, &mut errors);
+            }
+        }
+    }
+    for f in &schema.functions {
+        let output = match f.output_type() {
+            crate::OutputType::Complete { output_type } => output_type.as_ref(),
+            crate::OutputType::Stream { item_type } => Some(item_type),
+        };
+        let references = [
+            (&schema.input_types, "input", f.input_type()),
+            (&schema.input_types, "input headers", f.input_headers()),
+            (&schema.output_types, "output", output),
+            (&schema.output_types, "error", f.error_type.as_ref()),
+            (
+                &schema.output_types,
+                "response headers",
+                f.response_headers(),
+            ),
+        ];
+        for (typespace, what, type_ref) in references {
+            if let Some(type_ref) = type_ref {
+                let location = format!("route `{}` {what}", f.name);
+                check_type_arguments(type_ref, &[], typespace, &location, &mut errors);
+            }
+        }
+    }
+    errors
+        .into_iter()
+        .map(|error| BuildError::Other(error.into()))
+        .collect()
+}
+
+/// Checks `type_ref` and the references among its arguments. `enclosing` are
+/// the parameters of the definition it's in: one of them as an argument
+/// stands for what fills it.
+fn check_type_arguments(
+    type_ref: &crate::TypeReference,
+    enclosing: &[&crate::TypeParameter],
+    typespace: &crate::Typespace,
+    location: &str,
+    errors: &mut BTreeSet<String>,
+) {
+    // One of the enclosing parameters, even where a type has the same name.
+    if type_ref.arguments.is_empty() && enclosing.iter().any(|p| p.name == type_ref.name) {
+        return;
+    }
+    if let Some(ty) = typespace.get_type(&type_ref.name) {
+        let parameters: Vec<_> = ty.parameters().filter(|p| !p.is_lifetime()).collect();
+        if parameters.len() != type_ref.arguments.len() {
+            errors.insert(format!(
+                "{location} gives `{}` {} arguments, but it takes {}",
+                type_ref.name,
+                type_ref.arguments.len(),
+                parameters.len()
+            ));
+        } else {
+            for (parameter, argument) in parameters.iter().zip(&type_ref.arguments) {
+                let is_value = match argument {
+                    crate::TypeArgument::Type(argument) => {
+                        argument.arguments.is_empty()
+                            && enclosing
+                                .iter()
+                                .any(|p| p.name == argument.name && p.const_type.is_some())
+                    }
+                    // A const generic's value.
+                    _ => true,
+                };
+                match (parameter.const_type(), is_value) {
+                    (Some(value_type), false) => errors.insert(format!(
+                        "{location} gives `{}` a type for `{}`, which takes a `{}` value",
+                        type_ref.name, parameter.name, value_type.name
+                    )),
+                    (None, true) => errors.insert(format!(
+                        "{location} gives `{}` a value for `{}`, which takes a type",
+                        type_ref.name, parameter.name
+                    )),
+                    _ => false,
+                };
+            }
+        }
+    }
+    for argument in type_ref.type_arguments() {
+        check_type_arguments(argument, enclosing, typespace, location, errors);
+    }
+}
+
 /// The variants of `e` written as `null`: its unit variants if it is
 /// untagged, else its unit variants marked `#[serde(untagged)]`. The options'
 /// own `None` are what they mean, and not counted.
@@ -1029,7 +1154,7 @@ fn check_optional_null(
         type_ref.name.as_str(),
         "std::option::Option" | "reflectapi::Option"
     ) {
-        if let Some(inner) = type_ref.arguments.first() {
+        if let Some(inner) = type_ref.type_argument(0) {
             if let Some(crate::Type::Enum(e)) = typespace.get_type(&inner.name) {
                 if let Some(variant) = null_variants(e).first() {
                     errors.insert(format!(
@@ -1042,7 +1167,7 @@ fn check_optional_null(
             }
         }
     }
-    for argument in &type_ref.arguments {
+    for argument in type_ref.type_arguments() {
         check_optional_null(argument, typespace, location, errors);
     }
 }
@@ -1084,7 +1209,7 @@ fn validate_module_names(schema: &crate::Schema) -> Vec<BuildError> {
             crate::Type::Primitive(_) => continue,
         }
         while let Some(type_ref) = references.pop() {
-            references.extend(&type_ref.arguments);
+            references.extend(type_ref.type_arguments());
             let Some(root) = type_ref.name.split("::").next() else {
                 continue;
             };
@@ -1154,7 +1279,7 @@ fn validate_response_headers(schema: &crate::Schema) -> Vec<BuildError> {
                 Some("must be an `Option`: any response header may be absent")
             } else if !matches!(
                 field.type_ref.arguments.as_slice(),
-                [value_type] if is_string_on_the_wire(schema, value_type, 0)
+                [crate::TypeArgument::Type(value_type)] if is_string_on_the_wire(schema, value_type, 0)
             ) {
                 Some("must be `Option<T>` where `T` is a string on the wire, e.g. `String`, a unit-variant enum, a newtype over one, `uuid::Uuid` or `chrono::DateTime`")
             } else {
@@ -1198,7 +1323,7 @@ fn is_string_on_the_wire(
                 .parameters()
                 .filter(|parameter| !parameter.name.starts_with('\''))
                 .position(|parameter| parameter.name == fallback.name)
-                .and_then(|index| type_ref.arguments.get(index))
+                .and_then(|index| type_ref.type_argument(index))
                 .unwrap_or(fallback);
             is_string_on_the_wire(schema, fallback, depth + 1)
         }),

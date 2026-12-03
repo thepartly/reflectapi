@@ -2,7 +2,7 @@
 //! and fixed-size arrays. One place decides what counts as one and what its
 //! bounds are; each generator only decides how to write them.
 
-use crate::TypeReference;
+use crate::{TypeArgument, TypeReference};
 
 /// What a length counts, which decides the keywords and checks a generator
 /// writes for it.
@@ -34,13 +34,13 @@ pub(crate) struct LengthBounds<'a> {
 pub(crate) fn length_bounds(type_ref: &TypeReference) -> Option<LengthBounds<'_>> {
     match type_ref.name.as_str() {
         "reflectapi::Bounded" => {
-            let [inner, min, max] = type_ref.arguments.as_slice() else {
+            let [TypeArgument::Type(inner), min, max] = type_ref.arguments.as_slice() else {
                 return None;
             };
             Some(LengthBounds {
                 inner: Some(inner),
-                min: min.name.parse().ok()?,
-                max: max.name.parse().ok()?,
+                min: min.as_const()?.try_into().ok()?,
+                max: max.as_const()?.try_into().ok()?,
                 kind: length_kind(&inner.name),
             })
         }
@@ -48,7 +48,7 @@ pub(crate) fn length_bounds(type_ref: &TypeReference) -> Option<LengthBounds<'_>
             let [_, n] = type_ref.arguments.as_slice() else {
                 return None;
             };
-            let n = n.name.parse().ok()?;
+            let n = n.as_const()?.try_into().ok()?;
             Some(LengthBounds {
                 inner: None,
                 min: n,
@@ -79,7 +79,7 @@ fn length_kind(name: &str) -> Option<LengthKind> {
 mod tests {
     use super::*;
 
-    fn r(name: &str, arguments: Vec<TypeReference>) -> TypeReference {
+    fn r(name: &str, arguments: Vec<TypeArgument>) -> TypeReference {
         TypeReference::new(name, arguments)
     }
 
@@ -88,7 +88,11 @@ mod tests {
         let string = r("std::string::String", vec![]);
         let type_ref = r(
             "reflectapi::Bounded",
-            vec![string.clone(), r("1", vec![]), r("32", vec![])],
+            vec![
+                string.clone().into(),
+                TypeArgument::Const(1),
+                TypeArgument::Const(32),
+            ],
         );
         assert_eq!(
             length_bounds(&type_ref),
@@ -103,7 +107,10 @@ mod tests {
 
     #[test]
     fn unpacks_fixed_size_arrays_as_exact_lengths() {
-        let type_ref = r("std::array::Array", vec![r("u8", vec![]), r("3", vec![])]);
+        let type_ref = r(
+            "std::array::Array",
+            vec!["u8".into(), TypeArgument::Const(3)],
+        );
         let bounds = length_bounds(&type_ref).unwrap();
         assert_eq!((bounds.inner, bounds.min, bounds.max), (None, 3, 3));
         assert_eq!(bounds.kind, Some(LengthKind::Items));
@@ -113,7 +120,11 @@ mod tests {
     fn a_user_length_type_has_bounds_but_no_kind() {
         let type_ref = r(
             "reflectapi::Bounded",
-            vec![r("my::Tags", vec![]), r("0", vec![]), r("5", vec![])],
+            vec![
+                "my::Tags".into(),
+                TypeArgument::Const(0),
+                TypeArgument::Const(5),
+            ],
         );
         assert_eq!(length_bounds(&type_ref).unwrap().kind, None);
     }
@@ -121,16 +132,25 @@ mod tests {
     #[test]
     fn malformed_references_have_no_bounds() {
         let string = r("std::string::String", vec![]);
-        // Too few arguments, and a bound that isn't a number.
+        // Too few arguments, a bound that isn't a value, and one no length can be.
         assert_eq!(
-            length_bounds(&r("reflectapi::Bounded", vec![string.clone()])),
+            length_bounds(&r("reflectapi::Bounded", vec![string.clone().into()])),
             None
         );
-        let not_a_number = r(
+        let not_a_value = r(
             "reflectapi::Bounded",
-            vec![string, r("MIN", vec![]), r("5", vec![])],
+            vec![string.clone().into(), "MIN".into(), TypeArgument::Const(5)],
         );
-        assert_eq!(length_bounds(&not_a_number), None);
+        assert_eq!(length_bounds(&not_a_value), None);
+        let negative = r(
+            "reflectapi::Bounded",
+            vec![
+                string.into(),
+                TypeArgument::Const(-1),
+                TypeArgument::Const(5),
+            ],
+        );
+        assert_eq!(length_bounds(&negative), None);
         assert_eq!(length_bounds(&r("std::vec::Vec", vec![])), None);
     }
 }
