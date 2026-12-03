@@ -9,8 +9,8 @@ use them share the same types in every generated client.
 Add the crate beside `reflectapi`:
 
 ```toml
-reflectapi = { version = "0.26", features = ["builder"] }
-reflectapi-conventions = "0.26"
+reflectapi = { version = "0.27", features = ["builder"] }
+reflectapi-conventions = "0.27"
 ```
 
 Their Rust paths start with the crate's, `reflectapi_conventions::`. Rename

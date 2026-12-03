@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.27.0
+
+Promotes 0.27.0-alpha.0 to stable, with the changes below on top. Upgrading from 0.26, read the 0.27.0-alpha.0 notes too: they are part of this release.
 
 ### Added
 
