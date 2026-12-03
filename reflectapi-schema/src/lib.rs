@@ -73,7 +73,9 @@ use std::{
 /// 1. The format before versions were recorded.
 /// 2. A const generic's value is an argument of its own, `{"const": 3}`, where
 ///    format 1 wrote a reference named by it, `{"name": "3"}`: see
-///    [`TypeArgument`].
+///    [`TypeArgument`]. The parameter it fills says the value's type, as
+///    `{"name": "N", "const": {"name": "usize"}}`: see
+///    [`TypeParameter::const_type`].
 pub const SCHEMA_FORMAT_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -954,11 +956,28 @@ pub struct TypeParameter {
     pub name: String,
     #[serde(skip_serializing_if = "String::is_empty", default)]
     pub description: String,
+    /// The type of the value the parameter takes, if it's a const generic's:
+    /// `MIN` in `reflectapi::Bounded<T, MIN, MAX>` takes a `usize`, written
+    /// `{"name": "MIN", "const": {"name": "usize"}}`. Its argument is then a
+    /// [`TypeArgument::Const`], and any other parameter's a
+    /// [`TypeArgument::Type`]. A lifetime parameter, named `'a`, takes none.
+    #[serde(rename = "const", skip_serializing_if = "Option::is_none", default)]
+    pub const_type: Option<TypeReference>,
 }
 
 impl TypeParameter {
     pub fn new(name: String, description: String) -> Self {
-        TypeParameter { name, description }
+        TypeParameter {
+            name,
+            description,
+            const_type: None,
+        }
+    }
+
+    /// This parameter, taking a const generic's value of `value_type`.
+    pub fn with_const(mut self, value_type: TypeReference) -> Self {
+        self.const_type = Some(value_type);
+        self
     }
 
     pub fn name(&self) -> &str {
@@ -968,29 +987,32 @@ impl TypeParameter {
     pub fn description(&self) -> &str {
         self.description.as_str()
     }
+
+    pub fn const_type(&self) -> Option<&TypeReference> {
+        self.const_type.as_ref()
+    }
+
+    /// A lifetime parameter, such as `'a`, which takes no argument.
+    pub fn is_lifetime(&self) -> bool {
+        self.name.starts_with('\'')
+    }
 }
 
 impl From<&str> for TypeParameter {
     fn from(name: &str) -> Self {
-        TypeParameter {
-            name: name.into(),
-            description: String::new(),
-        }
+        TypeParameter::new(name.into(), String::new())
     }
 }
 
 impl From<String> for TypeParameter {
     fn from(name: String) -> Self {
-        TypeParameter {
-            name,
-            description: String::new(),
-        }
+        TypeParameter::new(name, String::new())
     }
 }
 
 impl PartialEq for TypeParameter {
     fn eq(&self, other: &Self) -> bool {
-        self.name == other.name
+        self.name == other.name && self.const_type == other.const_type
     }
 }
 
@@ -999,6 +1021,7 @@ impl Eq for TypeParameter {}
 impl std::hash::Hash for TypeParameter {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         self.name.hash(state);
+        self.const_type.hash(state);
     }
 }
 

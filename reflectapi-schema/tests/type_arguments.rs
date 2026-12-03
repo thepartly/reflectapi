@@ -1,7 +1,7 @@
 //! A const generic's value is a type argument of its own, `{"const": 3}`, not
 //! a reference to a type named `"3"`.
 
-use reflectapi_schema::{Schema, TypeArgument, TypeReference};
+use reflectapi_schema::{Schema, TypeArgument, TypeParameter, TypeReference};
 use serde_json::json;
 
 fn array_of_three_bytes() -> TypeReference {
@@ -116,4 +116,18 @@ fn a_rename_leaves_values_alone() {
         rgb.fields().next().unwrap().type_ref,
         array_of_three_bytes()
     );
+}
+
+/// A const parameter says the type of the value it takes.
+#[test]
+fn a_const_parameter_is_written_with_its_type() {
+    let parameter = TypeParameter::from("N").with_const("usize".into());
+    let json = serde_json::to_value(&parameter).unwrap();
+    assert_eq!(json, json!({"name": "N", "const": {"name": "usize"}}));
+    let read: TypeParameter = serde_json::from_value(json).unwrap();
+    assert_eq!(read.const_type().map(|t| t.name()), Some("usize"));
+
+    let plain: TypeParameter = serde_json::from_value(json!({"name": "T"})).unwrap();
+    assert_eq!(plain.const_type(), None);
+    assert_ne!(plain, TypeParameter::from("T").with_const("usize".into()));
 }

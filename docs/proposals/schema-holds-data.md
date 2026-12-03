@@ -250,6 +250,12 @@ const generic's value, and the value is written as its own:
 {"name": "std::array::Array", "arguments": [{"name": "u8"}, {"const": 3}]}
 ```
 
+- **The definition says which parameters take values**, and of what type:
+  `std::array::Array` declares `{"name": "N", "const": {"name": "usize"}}`.
+- **`build()` checks every argument against its parameter**: a value where a
+  type belongs, a type where a value belongs, or a different number of them is
+  an error, so generators can rely on each argument being what its parameter
+  takes.
 - **The schema format becomes 2.** A format 1 reader fails on `{"const": 3}`,
   so it refuses the schema by its version instead.
 - **Format 1 still reads.** A bare numeric name in an argument reads as the
@@ -317,8 +323,8 @@ struct PetsTagRequest {
 ### In the schema
 
 A primitive `reflectapi::Bounded`, with parameters `T`, `MIN` and `MAX` and
-fallback `T`. The limits are const arguments, as `[T; N]`'s `N` is
-(change 5):
+fallback `T`. `MIN` and `MAX` take `usize` values, and the limits are const
+arguments, as `[T; N]`'s `N` is (change 5):
 
 ```json
 {"name": "reflectapi::Bounded", "arguments": [

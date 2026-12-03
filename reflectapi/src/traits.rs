@@ -497,13 +497,17 @@ impl_reflectapi_tuple! { A B C D E F G H I J }
 impl_reflectapi_tuple! { A B C D E F G H I J K }
 impl_reflectapi_tuple! { A B C D E F G H I J K L }
 
-fn reflectapi_type_array(schema: &mut crate::Typespace) -> String {
+/// `length` is `usize`, the type of `N`, as the caller's side reflects it.
+fn reflectapi_type_array(schema: &mut crate::Typespace, length: crate::TypeReference) -> String {
     let type_name = "std::array::Array";
     if schema.reserve_type(type_name) {
         let type_def = crate::Primitive::new(
             type_name.into(),
             "Fixed-size Array".to_string(),
-            vec!["T".into(), "N".to_string().into()],
+            vec![
+                "T".into(),
+                crate::TypeParameter::from("N").with_const(length),
+            ],
             Some(crate::TypeReference::new(
                 reflectapi_type_vector(schema),
                 vec!["T".into()],
@@ -515,8 +519,9 @@ fn reflectapi_type_array(schema: &mut crate::Typespace) -> String {
 }
 impl<T: Input, const N: usize> Input for [T; N] {
     fn reflectapi_input_type(schema: &mut crate::Typespace) -> crate::TypeReference {
+        let length = usize::reflectapi_input_type(schema);
         crate::TypeReference::new(
-            reflectapi_type_array(schema),
+            reflectapi_type_array(schema, length),
             vec![
                 T::reflectapi_input_type(schema).into(),
                 crate::TypeArgument::Const(N as i128),
@@ -526,8 +531,9 @@ impl<T: Input, const N: usize> Input for [T; N] {
 }
 impl<T: Output, const N: usize> Output for [T; N] {
     fn reflectapi_output_type(schema: &mut crate::Typespace) -> crate::TypeReference {
+        let length = usize::reflectapi_output_type(schema);
         crate::TypeReference::new(
-            reflectapi_type_array(schema),
+            reflectapi_type_array(schema, length),
             vec![
                 T::reflectapi_output_type(schema).into(),
                 crate::TypeArgument::Const(N as i128),

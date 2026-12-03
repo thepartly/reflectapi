@@ -731,7 +731,10 @@ expression: schema
             "name": "T"
           },
           {
-            "name": "N"
+            "name": "N",
+            "const": {
+              "name": "usize"
+            }
           }
         ],
         "fallback": {
@@ -1973,7 +1976,10 @@ expression: schema
             "name": "T"
           },
           {
-            "name": "N"
+            "name": "N",
+            "const": {
+              "name": "usize"
+            }
           }
         ],
         "fallback": {

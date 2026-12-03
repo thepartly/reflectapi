@@ -126,9 +126,12 @@ pub trait Visitor: Sized {
 
     fn visit_type_parameter(
         &mut self,
-        _p: &mut TypeParameter,
+        p: &mut TypeParameter,
     ) -> ControlFlow<Self::Output, Self::Output> {
-        ControlFlow::Continue(Self::Output::ZERO)
+        match &mut p.const_type {
+            Some(value_type) => self.visit_type_ref(value_type),
+            None => ControlFlow::Continue(Self::Output::ZERO),
+        }
     }
 
     fn visit_field(&mut self, f: &mut Field) -> ControlFlow<Self::Output, Self::Output> {
