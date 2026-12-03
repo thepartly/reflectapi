@@ -255,7 +255,7 @@ impl<T: crate::Input> crate::Input for crate::Option<T> {
     fn reflectapi_input_type(schema: &mut crate::Typespace) -> crate::TypeReference {
         crate::TypeReference::new(
             reflectapi_type_option(schema),
-            vec![T::reflectapi_input_type(schema)],
+            vec![T::reflectapi_input_type(schema).into()],
         )
     }
 }
@@ -264,7 +264,7 @@ impl<T: crate::Output> crate::Output for crate::Option<T> {
     fn reflectapi_output_type(schema: &mut crate::Typespace) -> crate::TypeReference {
         crate::TypeReference::new(
             reflectapi_type_option(schema),
-            vec![T::reflectapi_output_type(schema)],
+            vec![T::reflectapi_output_type(schema).into()],
         )
     }
 }

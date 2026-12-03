@@ -1,8 +1,8 @@
 use std::ops::ControlFlow;
 
 use crate::{
-    Enum, Field, Function, Primitive, Schema, Struct, Type, TypeParameter, TypeReference,
-    Typespace, Variant,
+    Enum, Field, Function, Primitive, Schema, Struct, Type, TypeArgument, TypeParameter,
+    TypeReference, Typespace, Variant,
 };
 
 pub trait Zero {
@@ -249,6 +249,7 @@ impl VisitMut for TypeReference {
         ControlFlow::Continue(
             self.arguments
                 .iter_mut()
+                .filter_map(TypeArgument::as_type_mut)
                 .try_fold(V::Output::ZERO, |acc, a| {
                     ControlFlow::Continue(acc.combine(visitor.visit_type_ref(a)?))
                 })?

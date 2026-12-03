@@ -49,10 +49,35 @@ impl<'a> TokenizableTypeReference<'a> {
 impl ToTokens for TokenizableTypeReference<'_> {
     fn to_tokens(&self, tokens: &mut proc_macro2::TokenStream) {
         let name = self.inner.name.as_str();
-        let arguments = self.inner.arguments().map(TokenizableTypeReference::new);
+        let arguments = self.inner.arguments().map(TokenizableTypeArgument::new);
         tokens.extend(quote::quote! {
             reflectapi::TypeReference::new(#name, vec![#(#arguments),*])
         });
+    }
+}
+
+pub(crate) struct TokenizableTypeArgument<'a> {
+    pub inner: &'a TypeArgument,
+}
+
+impl<'a> TokenizableTypeArgument<'a> {
+    pub fn new(inner: &'a TypeArgument) -> Self {
+        TokenizableTypeArgument { inner }
+    }
+}
+
+impl ToTokens for TokenizableTypeArgument<'_> {
+    fn to_tokens(&self, tokens: &mut proc_macro2::TokenStream) {
+        match self.inner {
+            TypeArgument::Type(type_ref) => {
+                let type_ref = TokenizableTypeReference::new(type_ref);
+                tokens.extend(quote::quote! { reflectapi::TypeArgument::Type(#type_ref) });
+            }
+            TypeArgument::Const(value) => {
+                tokens.extend(quote::quote! { reflectapi::TypeArgument::Const(#value) });
+            }
+            _ => unreachable!("a type argument the derive doesn't know: {:?}", self.inner),
+        }
     }
 }
 

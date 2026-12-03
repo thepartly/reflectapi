@@ -1,9 +1,10 @@
 ---
 source: reflectapi-demo/src/tests/basic.rs
+assertion_line: 886
 expression: schema
 ---
 {
-  "format_version": 1,
+  "format_version": 2,
   "name": "hidden_header_test",
   "functions": [
     {

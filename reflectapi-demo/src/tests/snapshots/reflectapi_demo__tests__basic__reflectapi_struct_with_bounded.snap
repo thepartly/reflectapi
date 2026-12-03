@@ -1,9 +1,10 @@
 ---
 source: reflectapi-demo/src/tests/basic.rs
+assertion_line: 239
 expression: schema
 ---
 {
-  "format_version": 1,
+  "format_version": 2,
   "name": "",
   "functions": [
     {
@@ -69,20 +70,20 @@ expression: schema
                             "name": "std::string::String"
                           },
                           {
-                            "name": "1"
+                            "const": 1
                           },
                           {
-                            "name": "32"
+                            "const": 32
                           }
                         ]
                       }
                     ]
                   },
                   {
-                    "name": "0"
+                    "const": 0
                   },
                   {
-                    "name": "50"
+                    "const": 50
                   }
                 ]
               },
@@ -100,10 +101,10 @@ expression: schema
                         "name": "std::string::String"
                       },
                       {
-                        "name": "0"
+                        "const": 0
                       },
                       {
-                        "name": "280"
+                        "const": 280
                       }
                     ]
                   }
@@ -209,20 +210,20 @@ expression: schema
                             "name": "std::string::String"
                           },
                           {
-                            "name": "1"
+                            "const": 1
                           },
                           {
-                            "name": "32"
+                            "const": 32
                           }
                         ]
                       }
                     ]
                   },
                   {
-                    "name": "0"
+                    "const": 0
                   },
                   {
-                    "name": "50"
+                    "const": 50
                   }
                 ]
               },
@@ -240,10 +241,10 @@ expression: schema
                         "name": "std::string::String"
                       },
                       {
-                        "name": "0"
+                        "const": 0
                       },
                       {
-                        "name": "280"
+                        "const": 280
                       }
                     ]
                   }

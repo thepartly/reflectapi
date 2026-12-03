@@ -813,14 +813,18 @@ fn drop_arguments(type_ref: &mut crate::TypeReference, dropped: &HashMap<String,
     if let Some(unused) = dropped.get(&type_ref.name) {
         remove_positions(&mut type_ref.arguments, unused);
     }
-    for argument in &mut type_ref.arguments {
+    for argument in type_ref
+        .arguments
+        .iter_mut()
+        .filter_map(crate::TypeArgument::as_type_mut)
+    {
         drop_arguments(argument, dropped);
     }
 }
 
 fn collect_names<'a>(type_ref: &'a crate::TypeReference, names: &mut BTreeSet<&'a str>) {
     names.insert(&type_ref.name);
-    for argument in &type_ref.arguments {
+    for argument in type_ref.type_arguments() {
         collect_names(argument, names);
     }
 }
@@ -859,7 +863,7 @@ fn reachable_types<'a>(
     let mut seen = BTreeSet::new();
     let mut pending: Vec<crate::TypeReference> = roots.cloned().collect();
     while let Some(type_ref) = pending.pop() {
-        pending.extend(type_ref.arguments.iter().cloned());
+        pending.extend(type_ref.type_arguments().cloned());
         if !seen.insert(type_ref.name.clone()) {
             continue;
         }
@@ -1029,7 +1033,7 @@ fn check_optional_null(
         type_ref.name.as_str(),
         "std::option::Option" | "reflectapi::Option"
     ) {
-        if let Some(inner) = type_ref.arguments.first() {
+        if let Some(inner) = type_ref.type_argument(0) {
             if let Some(crate::Type::Enum(e)) = typespace.get_type(&inner.name) {
                 if let Some(variant) = null_variants(e).first() {
                     errors.insert(format!(
@@ -1042,7 +1046,7 @@ fn check_optional_null(
             }
         }
     }
-    for argument in &type_ref.arguments {
+    for argument in type_ref.type_arguments() {
         check_optional_null(argument, typespace, location, errors);
     }
 }
@@ -1084,7 +1088,7 @@ fn validate_module_names(schema: &crate::Schema) -> Vec<BuildError> {
             crate::Type::Primitive(_) => continue,
         }
         while let Some(type_ref) = references.pop() {
-            references.extend(&type_ref.arguments);
+            references.extend(type_ref.type_arguments());
             let Some(root) = type_ref.name.split("::").next() else {
                 continue;
             };
@@ -1154,7 +1158,7 @@ fn validate_response_headers(schema: &crate::Schema) -> Vec<BuildError> {
                 Some("must be an `Option`: any response header may be absent")
             } else if !matches!(
                 field.type_ref.arguments.as_slice(),
-                [value_type] if is_string_on_the_wire(schema, value_type, 0)
+                [crate::TypeArgument::Type(value_type)] if is_string_on_the_wire(schema, value_type, 0)
             ) {
                 Some("must be `Option<T>` where `T` is a string on the wire, e.g. `String`, a unit-variant enum, a newtype over one, `uuid::Uuid` or `chrono::DateTime`")
             } else {
@@ -1198,7 +1202,7 @@ fn is_string_on_the_wire(
                 .parameters()
                 .filter(|parameter| !parameter.name.starts_with('\''))
                 .position(|parameter| parameter.name == fallback.name)
-                .and_then(|index| type_ref.arguments.get(index))
+                .and_then(|index| type_ref.type_argument(index))
                 .unwrap_or(fallback);
             is_string_on_the_wire(schema, fallback, depth + 1)
         }),

@@ -67,7 +67,14 @@ use std::{
 /// missing the same way: `Primitive.format` went without a bump, since its
 /// value always followed from the type's name, and readers derive it from
 /// the name when it's absent.
-pub const SCHEMA_FORMAT_VERSION: u32 = 1;
+///
+/// The versions:
+///
+/// 1. The format before versions were recorded.
+/// 2. A const generic's value is an argument of its own, `{"const": 3}`, where
+///    format 1 wrote a reference named by it, `{"name": "3"}`: see
+///    [`TypeArgument`].
+pub const SCHEMA_FORMAT_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
@@ -79,7 +86,10 @@ pub struct Schema {
     ///
     /// A schema built in code starts at the current format. One that was read
     /// keeps the format it was read with, so code that gives it something
-    /// newer formats introduced must raise this to match.
+    /// newer formats introduced must raise this to match. That includes the
+    /// reader itself: a format 1 schema's const arguments read as
+    /// [`TypeArgument::Const`], which only format 2 writes, so raise the
+    /// version before writing such a schema back out.
     #[serde(
         default = "format_version::unrecorded",
         deserialize_with = "format_version::deserialize"
@@ -768,17 +778,14 @@ pub enum SerializationMode {
 pub struct TypeReference {
     pub name: String,
     /// What fills the type parameters declared on the referred generic type,
-    /// in order. Each is usually a reference to a type, but a parameter of a
-    /// const generic gets its value, written as the reference's name: `[u8; 3]`
-    /// is `std::array::Array` with the arguments `u8` and `3`. Such a name
-    /// refers to no type in the typespace, so a reader that doesn't know the
-    /// referred type follows its fallback instead.
+    /// in order: a type, or a const generic's value. `[u8; 3]` is
+    /// `std::array::Array` with the arguments `u8` and `3`.
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
-    pub arguments: Vec<TypeReference>,
+    pub arguments: Vec<TypeArgument>,
 }
 
 impl TypeReference {
-    pub fn new(name: impl Into<String>, arguments: Vec<TypeReference>) -> Self {
+    pub fn new(name: impl Into<String>, arguments: Vec<TypeArgument>) -> Self {
         TypeReference {
             name: name.into(),
             arguments,
@@ -789,8 +796,18 @@ impl TypeReference {
         self.name.as_str()
     }
 
-    pub fn arguments(&self) -> std::slice::Iter<'_, TypeReference> {
+    pub fn arguments(&self) -> std::slice::Iter<'_, TypeArgument> {
         self.arguments.iter()
+    }
+
+    /// The arguments that are types, without const generics' values.
+    pub fn type_arguments(&self) -> impl Iterator<Item = &TypeReference> {
+        self.arguments.iter().filter_map(TypeArgument::as_type)
+    }
+
+    /// The argument at `index`, if it's a type.
+    pub fn type_argument(&self, index: usize) -> Option<&TypeReference> {
+        self.arguments.get(index).and_then(TypeArgument::as_type)
     }
 
     pub fn fallback_recursively(&mut self, schema: &Typespace) {
@@ -820,6 +837,114 @@ impl From<&str> for TypeReference {
 impl From<String> for TypeReference {
     fn from(name: String) -> Self {
         TypeReference::new(name, Vec::new())
+    }
+}
+
+/// What fills one type parameter of a generic type: a type, or a const
+/// generic's value.
+///
+/// The JSON writes a type as a [`TypeReference`], `{"name": "u8"}`, and a
+/// value as `{"const": 3}`, so `[u8; 3]` is:
+///
+/// ```json
+/// {"name": "std::array::Array", "arguments": [{"name": "u8"}, {"const": 3}]}
+/// ```
+///
+/// Format 1 wrote a value as a reference named by it, `{"name": "3"}`. That
+/// still reads as a value, since no type's name is a number.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[non_exhaustive]
+pub enum TypeArgument {
+    /// A type, such as `u8` in `[u8; 3]`.
+    Type(TypeReference),
+    /// A const generic's value, such as `3` in `[u8; 3]`.
+    Const(i128),
+}
+
+impl TypeArgument {
+    pub fn as_type(&self) -> Option<&TypeReference> {
+        match self {
+            TypeArgument::Type(type_ref) => Some(type_ref),
+            TypeArgument::Const(_) => None,
+        }
+    }
+
+    pub fn as_type_mut(&mut self) -> Option<&mut TypeReference> {
+        match self {
+            TypeArgument::Type(type_ref) => Some(type_ref),
+            TypeArgument::Const(_) => None,
+        }
+    }
+
+    pub fn as_const(&self) -> Option<i128> {
+        match self {
+            TypeArgument::Type(_) => None,
+            TypeArgument::Const(value) => Some(*value),
+        }
+    }
+}
+
+impl From<TypeReference> for TypeArgument {
+    fn from(type_ref: TypeReference) -> Self {
+        TypeArgument::Type(type_ref)
+    }
+}
+
+impl From<&str> for TypeArgument {
+    fn from(name: &str) -> Self {
+        TypeArgument::Type(name.into())
+    }
+}
+
+impl From<String> for TypeArgument {
+    fn from(name: String) -> Self {
+        TypeArgument::Type(name.into())
+    }
+}
+
+impl serde::Serialize for TypeArgument {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            TypeArgument::Type(type_ref) => type_ref.serialize(serializer),
+            TypeArgument::Const(value) => {
+                use serde::ser::SerializeMap;
+                let mut map = serializer.serialize_map(Some(1))?;
+                map.serialize_entry("const", value)?;
+                map.end()
+            }
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for TypeArgument {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        struct Repr {
+            name: Option<String>,
+            #[serde(default)]
+            arguments: Vec<TypeArgument>,
+            #[serde(rename = "const")]
+            value: Option<i128>,
+        }
+
+        let Repr {
+            name,
+            arguments,
+            value,
+        } = Repr::deserialize(deserializer)?;
+        match (name, value) {
+            (Some(name), None) => match name.parse() {
+                // Format 1's form of a value.
+                Ok(value) if arguments.is_empty() => Ok(TypeArgument::Const(value)),
+                _ => Ok(TypeArgument::Type(TypeReference { name, arguments })),
+            },
+            (None, Some(value)) if arguments.is_empty() => Ok(TypeArgument::Const(value)),
+            (None, None) => Err(serde::de::Error::missing_field("name")),
+            _ => Err(serde::de::Error::custom(
+                "a type argument is either a type, with `name` and `arguments`, \
+                 or a const generic's value, with `const` alone",
+            )),
+        }
     }
 }
 
@@ -1055,23 +1180,19 @@ impl Primitive {
         {
             // this is the case when fallback is to one of the generic parameters
             // for example, Arc<T> to T
-            let Some(origin_type_ref_param) = origin.arguments.get(type_def_param_index) else {
-                // It means the origin type reference does no provide correct number of generic parameters
-                // required by the type definition
-                // It is invalid schema
-                return None;
-            };
-            return Some(TypeReference {
-                name: origin_type_ref_param.name.clone(),
-                arguments: origin_type_ref_param.arguments.clone(),
-            });
+            // It's None if the origin type reference doesn't provide as many arguments as the
+            // type definition has parameters, an invalid schema, or if the argument is a const
+            // generic's value, which is no type to fall back to.
+            return origin.type_argument(type_def_param_index).cloned();
         }
 
         let mut new_arguments_for_origin = Vec::new();
         for fallback_type_ref_param in fallback.arguments() {
             let Some((type_def_param_index, _)) =
                 self.parameters().enumerate().find(|(_, type_def_param)| {
-                    type_def_param.name() == fallback_type_ref_param.name()
+                    fallback_type_ref_param
+                        .as_type()
+                        .is_some_and(|param| type_def_param.name() == param.name())
                 })
             else {
                 // It means fallback type does not have

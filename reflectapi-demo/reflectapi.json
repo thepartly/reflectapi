@@ -1,5 +1,5 @@
 {
-  "format_version": 1,
+  "format_version": 2,
   "name": "Demo application",
   "description": "This is a demo application",
   "functions": [

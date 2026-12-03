@@ -310,7 +310,7 @@ fn substitute(
     parameters
         .iter()
         .position(|parameter| parameter.name == inner.name)
-        .and_then(|at| outer.arguments.get(at).cloned())
+        .and_then(|at| outer.type_argument(at).cloned())
         .unwrap_or_else(|| inner.clone())
 }
 
@@ -741,7 +741,7 @@ fn pascal_case(call: &str) -> String {
 /// type holds.
 fn shared_types<'a>(typespace: &'a Typespace, uses: &[&'a TypeReference]) -> HashSet<&'a str> {
     fn arguments<'a>(type_ref: &'a TypeReference, into: &mut HashSet<&'a str>) {
-        for argument in &type_ref.arguments {
+        for argument in type_ref.type_arguments() {
             into.insert(argument.name.as_str());
             arguments(argument, into);
         }
@@ -1234,7 +1234,7 @@ fn reachable<'a>(typespace: &'a Typespace, root: &'a TypeReference) -> Vec<&'a s
     let mut found = vec![];
     let mut stack = vec![root];
     while let Some(type_ref) = stack.pop() {
-        stack.extend(&type_ref.arguments);
+        stack.extend(type_ref.type_arguments());
         // A type parameter isn't in the typespace: its argument is pushed
         // where it is given.
         let Some(ty) = typespace.get_type(&type_ref.name) else {

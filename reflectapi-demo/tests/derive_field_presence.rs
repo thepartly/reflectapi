@@ -107,7 +107,7 @@ fn option_wrappers_are_normalized_after_restoring_generic_parameters() {
     let fields = &ty.as_struct().unwrap().fields;
     assert!(!fields[0].required);
     assert_eq!(fields[0].type_ref.name(), "std::option::Option");
-    assert_eq!(fields[0].type_ref.arguments[0].name(), "T");
+    assert_eq!(fields[0].type_ref.type_argument(0).unwrap().name(), "T");
     // Presence of an unresolved generic is deliberately not inferred from
     // whichever concrete instantiation first registers this definition.
     assert!(fields[1].required);

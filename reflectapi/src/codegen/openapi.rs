@@ -817,7 +817,11 @@ impl Converter<'_> {
             .fields()
             .map(|field| {
                 let value_type = match field.type_ref.arguments.as_slice() {
-                    [inner] if field.type_ref.name == "std::option::Option" => inner,
+                    [crate::TypeArgument::Type(inner)]
+                        if field.type_ref.name == "std::option::Option" =>
+                    {
+                        inner
+                    }
                     _ => &field.type_ref,
                 };
                 let header = Header {
@@ -1040,7 +1044,7 @@ impl Converter<'_> {
                                 description: "Null".to_owned(),
                                 ty: Type::Null,
                             })),
-                            self.convert_type_ref(schema, kind, ty_ref.arguments().next().unwrap()),
+                            self.convert_type_ref(schema, kind, ty_ref.type_argument(0).unwrap()),
                         ],
                     }
                 } else {
@@ -1095,7 +1099,7 @@ impl Converter<'_> {
                             items: Box::new(self.convert_type_ref(
                                 schema,
                                 kind,
-                                ty_ref.arguments().next().unwrap(),
+                                ty_ref.type_argument(0).unwrap(),
                             )),
                             unique_items: prim.name().ends_with("Set"),
                         }
@@ -1105,7 +1109,7 @@ impl Converter<'_> {
                         additional_properties: Box::new(self.convert_type_ref(
                             schema,
                             kind,
-                            ty_ref.arguments().last().unwrap(),
+                            ty_ref.type_arguments().last().unwrap(),
                         )),
                     },
                     "std::tuple::Tuple1"
@@ -1121,7 +1125,7 @@ impl Converter<'_> {
                     | "std::tuple::Tuple11"
                     | "std::tuple::Tuple12" => Type::Tuple {
                         prefix_items: ty_ref
-                            .arguments()
+                            .type_arguments()
                             .map(|arg| self.convert_type_ref(schema, kind, arg))
                             .collect(),
                     },
@@ -1599,7 +1603,9 @@ impl Converter<'_> {
             Kind::Output => &schema.output_types,
         };
         let group = schema_codegen::FlattenedGroup::of(field, &|name| typespace.get_type(name));
-        let ([inner], true) = (field.type_ref().arguments.as_slice(), group.optional) else {
+        let ([crate::TypeArgument::Type(inner)], true) =
+            (field.type_ref().arguments.as_slice(), group.optional)
+        else {
             return self.convert_type_ref(schema, kind, field.type_ref());
         };
         let inner_schema = self.convert_type_ref(schema, kind, inner);
@@ -1830,10 +1836,7 @@ Trailing docs."##
                 "children".into(),
                 crate::TypeReference::new(
                     "std::vec::Vec",
-                    vec![crate::TypeReference::new(
-                        "Foo",
-                        vec!["T".into(), "U".into()],
-                    )],
+                    vec![crate::TypeReference::new("Foo", vec!["T".into(), "U".into()]).into()],
                 ),
             )
             .with_required(true),
@@ -1844,7 +1847,7 @@ Trailing docs."##
             "children".into(),
             crate::TypeReference::new(
                 "std::vec::Vec",
-                vec![crate::TypeReference::new("Bar", vec!["T".into()])],
+                vec![crate::TypeReference::new("Bar", vec!["T".into()]).into()],
             ),
         )
         .with_required(true)]);
@@ -1873,7 +1876,7 @@ Trailing docs."##
                 crate::TypeReference::new(
                     "Foo",
                     vec![
-                        crate::TypeReference::new("Wrap", vec!["A".into()]),
+                        crate::TypeReference::new("Wrap", vec!["A".into()]).into(),
                         "B".into(),
                     ],
                 ),
@@ -1934,7 +1937,12 @@ fn fmt_type_ref(r: &crate::TypeReference) -> String {
             normalize(&r.name),
             r.arguments
                 .iter()
-                .map(fmt_type_ref)
+                .map(|argument| match argument {
+                    crate::TypeArgument::Type(type_ref) => fmt_type_ref(type_ref),
+                    crate::TypeArgument::Const(value) => value.to_string(),
+                    _ =>
+                        unimplemented!("a type argument this generator doesn't know: {argument:?}"),
+                })
                 .collect::<Vec<_>>()
                 .join(", ")
         )

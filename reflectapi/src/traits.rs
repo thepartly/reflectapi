@@ -243,7 +243,7 @@ impl<T: Input> Input for Vec<T> {
     fn reflectapi_input_type(schema: &mut crate::Typespace) -> crate::TypeReference {
         crate::TypeReference::new(
             reflectapi_type_vector(schema),
-            vec![T::reflectapi_input_type(schema)],
+            vec![T::reflectapi_input_type(schema).into()],
         )
     }
 }
@@ -251,7 +251,7 @@ impl<T: Output> Output for Vec<T> {
     fn reflectapi_output_type(schema: &mut crate::Typespace) -> crate::TypeReference {
         crate::TypeReference::new(
             reflectapi_type_vector(schema),
-            vec![T::reflectapi_output_type(schema)],
+            vec![T::reflectapi_output_type(schema).into()],
         )
     }
 }
@@ -281,7 +281,7 @@ impl<T: Input> Input for Option<T> {
     fn reflectapi_input_type(schema: &mut crate::Typespace) -> crate::TypeReference {
         crate::TypeReference::new(
             reflectapi_type_option(schema),
-            vec![T::reflectapi_input_type(schema)],
+            vec![T::reflectapi_input_type(schema).into()],
         )
     }
 }
@@ -289,7 +289,7 @@ impl<T: Output> Output for Option<T> {
     fn reflectapi_output_type(schema: &mut crate::Typespace) -> crate::TypeReference {
         crate::TypeReference::new(
             reflectapi_type_option(schema),
-            vec![T::reflectapi_output_type(schema)],
+            vec![T::reflectapi_output_type(schema).into()],
         )
     }
 }
@@ -316,8 +316,8 @@ impl<K: Input, V: Input> Input for std::collections::BTreeMap<K, V> {
         crate::TypeReference::new(
             reflectapi_type_btreemap(schema),
             vec![
-                K::reflectapi_input_type(schema),
-                V::reflectapi_input_type(schema),
+                K::reflectapi_input_type(schema).into(),
+                V::reflectapi_input_type(schema).into(),
             ],
         )
     }
@@ -328,8 +328,8 @@ impl<K: Output, V: Output> Output for std::collections::BTreeMap<K, V> {
         crate::TypeReference::new(
             reflectapi_type_btreemap(schema),
             vec![
-                K::reflectapi_output_type(schema),
-                V::reflectapi_output_type(schema),
+                K::reflectapi_output_type(schema).into(),
+                V::reflectapi_output_type(schema).into(),
             ],
         )
     }
@@ -354,8 +354,8 @@ impl<K: Input, V: Input> Input for std::collections::HashMap<K, V> {
         crate::TypeReference::new(
             reflectapi_type_hashmap(schema),
             vec![
-                K::reflectapi_input_type(schema),
-                V::reflectapi_input_type(schema),
+                K::reflectapi_input_type(schema).into(),
+                V::reflectapi_input_type(schema).into(),
             ],
         )
     }
@@ -365,8 +365,8 @@ impl<K: Output, V: Output> Output for std::collections::HashMap<K, V> {
         crate::TypeReference::new(
             reflectapi_type_hashmap(schema),
             vec![
-                K::reflectapi_output_type(schema),
-                V::reflectapi_output_type(schema),
+                K::reflectapi_output_type(schema).into(),
+                V::reflectapi_output_type(schema).into(),
             ],
         )
     }
@@ -392,7 +392,7 @@ impl<V: Input> Input for std::collections::HashSet<V> {
     fn reflectapi_input_type(schema: &mut crate::Typespace) -> crate::TypeReference {
         crate::TypeReference::new(
             reflectapi_type_hashset(schema),
-            vec![V::reflectapi_input_type(schema)],
+            vec![V::reflectapi_input_type(schema).into()],
         )
     }
 }
@@ -400,7 +400,7 @@ impl<V: Output> Output for std::collections::HashSet<V> {
     fn reflectapi_output_type(schema: &mut crate::Typespace) -> crate::TypeReference {
         crate::TypeReference::new(
             reflectapi_type_hashset(schema),
-            vec![V::reflectapi_output_type(schema)],
+            vec![V::reflectapi_output_type(schema).into()],
         )
     }
 }
@@ -426,7 +426,7 @@ impl<V: Input> Input for std::collections::BTreeSet<V> {
     fn reflectapi_input_type(schema: &mut crate::Typespace) -> crate::TypeReference {
         crate::TypeReference::new(
             reflectapi_type_btreeset(schema),
-            vec![V::reflectapi_input_type(schema)],
+            vec![V::reflectapi_input_type(schema).into()],
         )
     }
 }
@@ -435,7 +435,7 @@ impl<V: Output> Output for std::collections::BTreeSet<V> {
     fn reflectapi_output_type(schema: &mut crate::Typespace) -> crate::TypeReference {
         crate::TypeReference::new(
             reflectapi_type_btreeset(schema),
-            vec![V::reflectapi_output_type(schema)],
+            vec![V::reflectapi_output_type(schema).into()],
         )
     }
 }
@@ -466,7 +466,7 @@ macro_rules! impl_reflectapi_tuple {
                 let type_name = reflectapi_type_tuple(schema, count!($($name)*));
                 crate::TypeReference::new(
                     type_name,
-                    vec![$($name::reflectapi_input_type(schema)),+],
+                    vec![$($name::reflectapi_input_type(schema).into()),+],
                 )
             }
         }
@@ -477,7 +477,7 @@ macro_rules! impl_reflectapi_tuple {
                 let type_name = reflectapi_type_tuple(schema, count!($($name)*));
                 crate::TypeReference::new(
                     type_name,
-                    vec![$($name::reflectapi_output_type(schema)),+],
+                    vec![$($name::reflectapi_output_type(schema).into()),+],
                 )
             }
         }
@@ -517,7 +517,10 @@ impl<T: Input, const N: usize> Input for [T; N] {
     fn reflectapi_input_type(schema: &mut crate::Typespace) -> crate::TypeReference {
         crate::TypeReference::new(
             reflectapi_type_array(schema),
-            vec![T::reflectapi_input_type(schema), N.to_string().into()],
+            vec![
+                T::reflectapi_input_type(schema).into(),
+                crate::TypeArgument::Const(N as i128),
+            ],
         )
     }
 }
@@ -525,7 +528,10 @@ impl<T: Output, const N: usize> Output for [T; N] {
     fn reflectapi_output_type(schema: &mut crate::Typespace) -> crate::TypeReference {
         crate::TypeReference::new(
             reflectapi_type_array(schema),
-            vec![T::reflectapi_output_type(schema), N.to_string().into()],
+            vec![
+                T::reflectapi_output_type(schema).into(),
+                crate::TypeArgument::Const(N as i128),
+            ],
         )
     }
 }
@@ -555,7 +561,7 @@ macro_rules! impl_reflectapi_pointer {
             fn reflectapi_input_type(schema: &mut crate::Typespace) -> crate::TypeReference {
                 crate::TypeReference::new(
                     reflectapi_type_pointer(schema, &stringify!($type).replace("<T>", ""), false),
-                    vec![T::reflectapi_input_type(schema)],
+                    vec![T::reflectapi_input_type(schema).into()],
                 )
             }
         }
@@ -563,7 +569,7 @@ macro_rules! impl_reflectapi_pointer {
             fn reflectapi_output_type(schema: &mut crate::Typespace) -> crate::TypeReference {
                 crate::TypeReference::new(
                     reflectapi_type_pointer(schema, &stringify!($type).replace("<T>", ""), false),
-                    vec![T::reflectapi_output_type(schema)],
+                    vec![T::reflectapi_output_type(schema).into()],
                 )
             }
         }
@@ -589,7 +595,7 @@ macro_rules! impl_reflectapi_pointer_with_lifetime {
                         &stringify!($type).replace("<'a, T>", ""),
                         true,
                     ),
-                    vec![T::reflectapi_input_type(schema)],
+                    vec![T::reflectapi_input_type(schema).into()],
                 )
             }
         }
@@ -601,7 +607,7 @@ macro_rules! impl_reflectapi_pointer_with_lifetime {
                         &stringify!($type).replace("<'a, T>", ""),
                         true,
                     ),
-                    vec![T::reflectapi_output_type(schema)],
+                    vec![T::reflectapi_output_type(schema).into()],
                 )
             }
         }
@@ -617,7 +623,7 @@ impl<T: Input> Input for *const T {
     fn reflectapi_input_type(schema: &mut crate::Typespace) -> crate::TypeReference {
         crate::TypeReference::new(
             reflectapi_type_pointer(schema, "*const", false),
-            vec![T::reflectapi_input_type(schema)],
+            vec![T::reflectapi_input_type(schema).into()],
         )
     }
 }
@@ -625,7 +631,7 @@ impl<T: Output> Output for *const T {
     fn reflectapi_output_type(schema: &mut crate::Typespace) -> crate::TypeReference {
         crate::TypeReference::new(
             reflectapi_type_pointer(schema, "*const", false),
-            vec![T::reflectapi_output_type(schema)],
+            vec![T::reflectapi_output_type(schema).into()],
         )
     }
 }
@@ -633,7 +639,7 @@ impl<T: Input> Input for *mut T {
     fn reflectapi_input_type(schema: &mut crate::Typespace) -> crate::TypeReference {
         crate::TypeReference::new(
             reflectapi_type_pointer(schema, "*mut", false),
-            vec![T::reflectapi_input_type(schema)],
+            vec![T::reflectapi_input_type(schema).into()],
         )
     }
 }
@@ -641,7 +647,7 @@ impl<T: Output> Output for *mut T {
     fn reflectapi_output_type(schema: &mut crate::Typespace) -> crate::TypeReference {
         crate::TypeReference::new(
             reflectapi_type_pointer(schema, "*mut", false),
-            vec![T::reflectapi_output_type(schema)],
+            vec![T::reflectapi_output_type(schema).into()],
         )
     }
 }
@@ -649,7 +655,7 @@ impl<T: Input + Clone> Input for std::borrow::Cow<'_, T> {
     fn reflectapi_input_type(schema: &mut crate::Typespace) -> crate::TypeReference {
         crate::TypeReference::new(
             reflectapi_type_pointer(schema, "std::borrow::Cow", true),
-            vec![T::reflectapi_input_type(schema)],
+            vec![T::reflectapi_input_type(schema).into()],
         )
     }
 }
@@ -657,7 +663,7 @@ impl<T: Output + Clone> Output for std::borrow::Cow<'_, T> {
     fn reflectapi_output_type(schema: &mut crate::Typespace) -> crate::TypeReference {
         crate::TypeReference::new(
             reflectapi_type_pointer(schema, "std::borrow::Cow", true),
-            vec![T::reflectapi_output_type(schema)],
+            vec![T::reflectapi_output_type(schema).into()],
         )
     }
 }
@@ -679,7 +685,7 @@ impl<T: Input> Input for std::marker::PhantomData<T> {
     fn reflectapi_input_type(schema: &mut crate::Typespace) -> crate::TypeReference {
         crate::TypeReference::new(
             reflectapi_type_phantom_data(schema),
-            vec![T::reflectapi_input_type(schema)],
+            vec![T::reflectapi_input_type(schema).into()],
         )
     }
 }
@@ -687,7 +693,7 @@ impl<T: Output> Output for std::marker::PhantomData<T> {
     fn reflectapi_output_type(schema: &mut crate::Typespace) -> crate::TypeReference {
         crate::TypeReference::new(
             reflectapi_type_phantom_data(schema),
-            vec![T::reflectapi_output_type(schema)],
+            vec![T::reflectapi_output_type(schema).into()],
         )
     }
 }

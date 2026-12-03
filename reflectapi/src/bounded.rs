@@ -207,7 +207,11 @@ fn reflectapi_type_bounded<const MIN: usize, const MAX: usize>(
     }
     crate::TypeReference::new(
         type_name,
-        vec![inner, MIN.to_string().into(), MAX.to_string().into()],
+        vec![
+            inner.into(),
+            crate::TypeArgument::Const(MIN as i128),
+            crate::TypeArgument::Const(MAX as i128),
+        ],
     )
 }
 
@@ -293,8 +297,14 @@ mod tests {
         let type_ref =
             <BoundedMax<Vec<u32>, 500> as crate::Input>::reflectapi_input_type(&mut typespace);
         assert_eq!(type_ref.name, "reflectapi::Bounded");
-        let args: Vec<&str> = type_ref.arguments.iter().map(|a| a.name.as_str()).collect();
-        assert_eq!(args, ["std::vec::Vec", "0", "500"]);
+        assert_eq!(
+            type_ref.arguments,
+            [
+                crate::TypeReference::new("std::vec::Vec", vec!["u32".into()]).into(),
+                crate::TypeArgument::Const(0),
+                crate::TypeArgument::Const(500),
+            ]
+        );
 
         // Codegens that don't know it see the wrapped type.
         let fallback = type_ref.fallback_once(&typespace).unwrap();
@@ -303,8 +313,14 @@ mod tests {
         // A second instantiation reuses the definition.
         let type_ref =
             <Bounded<String, 1, 10> as crate::Input>::reflectapi_input_type(&mut typespace);
-        let args: Vec<&str> = type_ref.arguments.iter().map(|a| a.name.as_str()).collect();
-        assert_eq!(args, ["std::string::String", "1", "10"]);
+        assert_eq!(
+            type_ref.arguments,
+            [
+                "std::string::String".into(),
+                crate::TypeArgument::Const(1),
+                crate::TypeArgument::Const(10),
+            ]
+        );
     }
 
     #[test]
