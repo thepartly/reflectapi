@@ -1,8 +1,8 @@
 use std::ops::ControlFlow;
 
 use crate::{
-    Enum, Field, Function, Primitive, Schema, Struct, Type, TypeParameter, TypeReference,
-    Typespace, Variant,
+    Enum, Field, Function, Primitive, Schema, Struct, Type, TypeArgument, TypeParameter,
+    TypeReference, Typespace, Variant,
 };
 
 pub trait Zero {
@@ -126,9 +126,12 @@ pub trait Visitor: Sized {
 
     fn visit_type_parameter(
         &mut self,
-        _p: &mut TypeParameter,
+        p: &mut TypeParameter,
     ) -> ControlFlow<Self::Output, Self::Output> {
-        ControlFlow::Continue(Self::Output::ZERO)
+        match &mut p.const_type {
+            Some(value_type) => self.visit_type_ref(value_type),
+            None => ControlFlow::Continue(Self::Output::ZERO),
+        }
     }
 
     fn visit_field(&mut self, f: &mut Field) -> ControlFlow<Self::Output, Self::Output> {
@@ -249,6 +252,7 @@ impl VisitMut for TypeReference {
         ControlFlow::Continue(
             self.arguments
                 .iter_mut()
+                .filter_map(TypeArgument::as_type_mut)
                 .try_fold(V::Output::ZERO, |acc, a| {
                     ControlFlow::Continue(acc.combine(visitor.visit_type_ref(a)?))
                 })?

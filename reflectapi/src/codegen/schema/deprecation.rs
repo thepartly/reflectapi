@@ -117,7 +117,7 @@ fn types_decoded_by_trying(schema: &Schema) -> HashSet<String> {
         if !within_depth(&type_ref) || !instances.insert(type_ref.clone()) {
             continue;
         }
-        pending.extend(type_ref.arguments.iter().cloned());
+        pending.extend(type_ref.type_arguments().cloned());
         let Some(instance) = Instance::of(types, &type_ref) else {
             continue;
         };
@@ -136,7 +136,7 @@ fn types_decoded_by_trying(schema: &Schema) -> HashSet<String> {
             continue;
         }
         tried.insert(type_ref.name.clone());
-        pending.extend(type_ref.arguments.iter().cloned());
+        pending.extend(type_ref.type_arguments().cloned());
         if let Some(instance) = Instance::of(types, &type_ref) {
             pending.extend(instance.fields.into_iter().map(|f| f.type_ref));
         }
@@ -149,7 +149,7 @@ fn types_decoded_by_trying(schema: &Schema) -> HashSet<String> {
 /// instances; the walk stops at this depth.
 fn within_depth(type_ref: &TypeReference) -> bool {
     fn depth(type_ref: &TypeReference) -> usize {
-        1 + type_ref.arguments.iter().map(depth).max().unwrap_or(0)
+        1 + type_ref.type_arguments().map(depth).max().unwrap_or(0)
     }
     depth(type_ref) <= 16
 }
@@ -205,7 +205,7 @@ fn flattened_options<'a>(
 ) -> impl Iterator<Item = &'a TypeReference> {
     fields
         .filter(|f| f.flattened && is_option(&f.type_ref.name))
-        .flat_map(|f| f.type_ref.arguments.iter())
+        .flat_map(|f| f.type_ref.type_arguments())
 }
 
 #[cfg(test)]

@@ -1178,8 +1178,7 @@ fn reaches_decoded_enum(
     visiting: &mut BTreeSet<String>,
 ) -> bool {
     if reference
-        .arguments
-        .iter()
+        .type_arguments()
         .any(|argument| reaches_decoded_enum(argument, schema, visiting))
     {
         return true;
@@ -1231,10 +1230,15 @@ fn decoder_ref_spec(
     if let Some(index) = parameters.get(&reference.name) {
         return format!("args[{index}]");
     }
+    // A const generic's value needs no decoding.
+    let spec = |argument: &crate::TypeArgument| match argument.as_type() {
+        Some(r) => decoder_ref_spec(r, schema, parameters),
+        None => "\"pass\"".into(),
+    };
     let args = &reference.arguments;
     let argument = |index: usize| {
         args.get(index)
-            .map(|r| decoder_ref_spec(r, schema, parameters))
+            .map(spec)
             .unwrap_or_else(|| "\"pass\"".into())
     };
     match reference.name.as_str() {
@@ -1263,10 +1267,7 @@ fn decoder_ref_spec(
         name if name.starts_with("std::tuple::Tuple") => {
             return format!(
                 "{{k:\"tuple\",v:[{}]}}",
-                args.iter()
-                    .map(|r| decoder_ref_spec(r, schema, parameters))
-                    .collect::<Vec<_>>()
-                    .join(",")
+                args.iter().map(spec).collect::<Vec<_>>().join(",")
             );
         }
         _ => {}
@@ -1280,11 +1281,7 @@ fn decoder_ref_spec(
     if output_type(schema, &reference.name).is_none() {
         return "\"pass\"".into();
     }
-    let args = args
-        .iter()
-        .map(|r| decoder_ref_spec(r, schema, parameters))
-        .collect::<Vec<_>>()
-        .join(",");
+    let args = args.iter().map(spec).collect::<Vec<_>>().join(",");
     format!("{{k:\"ref\",n:{},a:[{args}]}}", ts_quote(&reference.name))
 }
 
@@ -1433,7 +1430,7 @@ fn collect_decoder_types(
     schema: &crate::Schema,
     names: &mut BTreeSet<String>,
 ) {
-    for argument in &reference.arguments {
+    for argument in reference.type_arguments() {
         collect_decoder_types(argument, schema, names);
     }
     let Some(type_def) = output_type(schema, &reference.name) else {
@@ -1704,8 +1701,7 @@ fn flattened_external_enum_ref(
         "std::option::Option" | "reflectapi::Option" | "std::boxed::Box"
     ) {
         return reference
-            .arguments
-            .first()
+            .type_argument(0)
             .is_some_and(|inner| flattened_external_enum_ref(inner, schema, visiting));
     }
     if !visiting.insert(reference.name.clone()) {
@@ -1796,14 +1792,27 @@ fn type_ref_to_ts_ref(
     format!("{n}{p}")
 }
 
+/// A type argument as TypeScript writes it: a type, or a const generic's value as a literal type.
+fn type_arg_to_ts_ref(
+    argument: &crate::TypeArgument,
+    schema: &crate::Schema,
+    names: &TypeNames<'_>,
+) -> String {
+    match argument {
+        crate::TypeArgument::Type(type_ref) => type_ref_to_ts_ref(type_ref, schema, names),
+        crate::TypeArgument::Const(value) => value.to_string(),
+        _ => unimplemented!("a type argument this generator doesn't know: {argument:?}"),
+    }
+}
+
 fn type_ref_params_to_ts_ref(
-    type_params: &[crate::TypeReference],
+    type_params: &[crate::TypeArgument],
     schema: &crate::Schema,
     names: &TypeNames<'_>,
 ) -> String {
     let p = type_params
         .iter()
-        .map(|type_ref| type_ref_to_ts_ref(type_ref, schema, names))
+        .map(|argument| type_arg_to_ts_ref(argument, schema, names))
         .collect::<Vec<_>>()
         .join(", ");
     if p.is_empty() {
@@ -1976,7 +1985,7 @@ fn reachable_types<'a>(
         .map(|name| crate::TypeReference::new(name.clone(), vec![]))
         .collect::<Vec<_>>();
     while let Some(reference) = pending.pop() {
-        pending.extend(reference.arguments.iter().cloned());
+        pending.extend(reference.type_arguments().cloned());
         // A type parameter, such as `T`, names no type.
         let Some(type_def) = schema.get_type(&reference.name) else {
             continue;
@@ -2059,7 +2068,7 @@ fn resolve_type_ref(
         .map(|(param, argument)| {
             (
                 param.name.as_str(),
-                type_ref_to_ts_ref(argument, schema, names),
+                type_arg_to_ts_ref(argument, schema, names),
             )
         })
         .collect::<Vec<_>>();

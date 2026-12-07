@@ -10,8 +10,8 @@ use super::{
     SemanticTypeParameter, SemanticVariant, SymbolId, SymbolInfo, SymbolKind, SymbolTable,
 };
 use reflectapi_schema::{
-    Enum, Field, Fields, Function, Primitive, Schema, Struct, Type, TypeReference, Typespace,
-    Variant,
+    Enum, Field, Fields, Function, Primitive, Schema, Struct, Type, TypeArgument, TypeReference,
+    Typespace, Variant,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -452,7 +452,11 @@ fn update_type_reference(type_ref: &mut TypeReference, name_mapping: &HashMap<St
         type_ref.name.clone_from(new_name);
     }
 
-    for arg in &mut type_ref.arguments {
+    for arg in type_ref
+        .arguments
+        .iter_mut()
+        .filter_map(TypeArgument::as_type_mut)
+    {
         update_type_reference(arg, name_mapping);
     }
 }
@@ -651,7 +655,7 @@ impl CircularDependencyResolutionStage {
             deps.insert(type_ref.name.clone());
         }
 
-        for arg in &type_ref.arguments {
+        for arg in type_ref.type_arguments() {
             self.collect_type_ref_dependencies(arg, known_types, deps);
         }
     }
@@ -1257,7 +1261,7 @@ impl Normalizer {
 
     fn resolve_single_reference(&mut self, referrer: &SymbolId, type_ref: &TypeReference) {
         if self.context.generic_scope.contains(&type_ref.name) {
-            for arg in &type_ref.arguments {
+            for arg in type_ref.type_arguments() {
                 self.resolve_single_reference(referrer, arg);
             }
             return;
@@ -1269,7 +1273,7 @@ impl Normalizer {
                 .add_dependency(referrer.clone(), target_id);
         }
 
-        for arg in &type_ref.arguments {
+        for arg in type_ref.type_arguments() {
             self.resolve_single_reference(referrer, arg);
         }
     }
@@ -1661,8 +1665,9 @@ impl Normalizer {
                 SymbolId::new(SymbolKind::Struct, vec![type_ref.name.replace("::", "_")])
             };
 
+        // A const generic's value resolves to no symbol, so only the type arguments are kept.
         let mut resolved_args = Vec::new();
-        for arg in &type_ref.arguments {
+        for arg in type_ref.type_arguments() {
             resolved_args.push(self.build_resolved_type_reference(arg)?);
         }
 
@@ -1943,7 +1948,10 @@ mod tests {
         let mut node_struct = Struct::new("Node");
         node_struct.fields = Fields::Named(vec![Field::new(
             "children".into(),
-            TypeReference::new("std::vec::Vec", vec![TypeReference::new("Node", vec![])]),
+            TypeReference::new(
+                "std::vec::Vec",
+                vec![TypeReference::new("Node", vec![]).into()],
+            ),
         )]);
         schema.input_types.insert_type(node_struct.into());
 
@@ -2051,14 +2059,14 @@ mod tests {
                 "children".into(),
                 TypeReference::new(
                     "std::vec::Vec",
-                    vec![TypeReference::new("TreeNode", vec![])],
+                    vec![TypeReference::new("TreeNode", vec![]).into()],
                 ),
             ),
             Field::new(
                 "parent".into(),
                 TypeReference::new(
                     "std::boxed::Box",
-                    vec![TypeReference::new("TreeNode", vec![])],
+                    vec![TypeReference::new("TreeNode", vec![]).into()],
                 ),
             ),
         ]);
