@@ -331,6 +331,7 @@ where
         }
         let other_name = other.schema.name.clone();
         self.merged_handlers.push((other_name, other.handlers));
+        self.merged_handlers.extend(other.merged_handlers);
         self.schema.extend(other.schema);
         self.apply_default_response_headers();
         self.errors.extend(other.errors);
@@ -372,7 +373,11 @@ where
             return self;
         }
         self.schema.prepend_path(path);
-        for h in self.handlers.iter_mut() {
+        let merged = self
+            .merged_handlers
+            .iter_mut()
+            .flat_map(|(_, handlers)| handlers.iter_mut());
+        for h in self.handlers.iter_mut().chain(merged) {
             h.path = format!("{}{}", path, h.path);
         }
         self

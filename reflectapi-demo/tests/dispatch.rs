@@ -881,3 +881,47 @@ fn clients_send_a_flattened_headers_field() -> TestResult {
     );
     Ok(())
 }
+
+async fn empty_handler(
+    _: (),
+    _: reflectapi::Empty,
+    _: reflectapi::Empty,
+) -> Result<reflectapi::Empty, reflectapi::Infallible> {
+    Ok(reflectapi::Empty {})
+}
+
+#[test]
+fn builders_nested_twice_serve_every_route_in_the_schema() -> TestResult {
+    let inner = reflectapi::Builder::<()>::new()
+        .name("inner")
+        .route(empty_handler, |b| b.name("inner.route"));
+    let middle = reflectapi::Builder::<()>::new()
+        .name("middle")
+        .path("/middle")
+        .route(empty_handler, |b| b.name("middle.route"))
+        .nest(inner);
+    let (schema, routers) = reflectapi::Builder::<()>::new()
+        .path("/outer")
+        .route(empty_handler, |b| b.name("outer.route"))
+        .nest(middle)
+        .build()?;
+
+    let mut schema_routes: Vec<_> = schema
+        .functions()
+        .map(|f| format!("{}/{}", f.path(), f.name()))
+        .collect();
+    schema_routes.sort();
+    assert_eq!(
+        schema_routes,
+        [
+            "/outer/middle/inner.route",
+            "/outer/middle/middle.route",
+            "/outer/outer.route",
+        ]
+    );
+    assert_eq!(
+        format!("{:?}", Dispatcher::new(routers)),
+        format!("Dispatcher {{ routes: {schema_routes:?} }}")
+    );
+    Ok(())
+}
