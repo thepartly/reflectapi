@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Routes of a builder nested twice are served.** Nesting a builder that had itself nested another dropped the innermost routes: they were in the schema, so clients called them, but the server answered 404. Chained `extend` dropped them the same way. If you worked around this by also nesting the inner builder directly, remove that, or its routes are registered twice. ([#277](https://github.com/thepartly/reflectapi/pull/277))
+
 ## 0.27.0
 
 Promotes 0.27.0-alpha.0 to stable, with the changes below on top. Upgrading from 0.26, read the 0.27.0-alpha.0 notes too: they are part of this release.
