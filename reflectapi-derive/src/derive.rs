@@ -106,7 +106,7 @@ pub(crate) fn derive_reflect(input: TokenStream, reflectapi_type: ReflectType) -
     for (_, origin_type_param) in context_encounters.generics.into_iter() {
         generics_type_references_resolution_code.extend(quote::quote! {
             {
-                arguments.push(<#origin_type_param as #trait_ident>::#fn_reflectapi_type_ident(schema));
+                arguments.push(reflectapi::TypeArgument::Type(<#origin_type_param as #trait_ident>::#fn_reflectapi_type_ident(schema)));
             }
         });
     }

@@ -13,7 +13,7 @@ pub fn fallback_recursively(field: &mut Field, schema: &Typespace) {
 /// - Other types → marks the field as required without changing the type
 pub fn make_required(field: &mut Field, _schema: &Typespace) {
     if field.type_ref.name() == "std::option::Option" {
-        if let Some(inner) = field.type_ref.arguments().next().cloned() {
+        if let Some(inner) = field.type_ref.type_argument(0).cloned() {
             field.type_ref = inner;
         }
     } else if field.type_ref.name() == "reflectapi::Option" {
@@ -33,7 +33,7 @@ pub fn make_nonnullable(field: &mut Field, _schema: &Typespace) {
     if field.type_ref.name() == "std::option::Option"
         || field.type_ref.name() == "reflectapi::Option"
     {
-        if let Some(inner) = field.type_ref.arguments().next().cloned() {
+        if let Some(inner) = field.type_ref.type_argument(0).cloned() {
             field.type_ref = inner;
         }
     }

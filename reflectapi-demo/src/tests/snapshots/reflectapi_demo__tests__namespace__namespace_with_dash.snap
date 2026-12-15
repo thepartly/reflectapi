@@ -1,9 +1,10 @@
 ---
 source: reflectapi-demo/src/tests/namespace.rs
+assertion_line: 7
 expression: schema
 ---
 {
-  "format_version": 1,
+  "format_version": 2,
   "name": "pet-orders",
   "functions": [
     {

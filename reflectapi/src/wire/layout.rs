@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 
 use crate::{
     mk_subst, Enum, Field, Fields, Instantiate, Primitive, Representation, Substitute, Type,
-    TypeReference,
+    TypeArgument, TypeReference,
 };
 
 use super::key::{key_presence, FieldWireFacts, KeyPresence};
@@ -102,7 +102,7 @@ impl FlattenedGroup {
             != (KeyPresence::Flattened { optional: false });
         let layout = match (optional, field.type_ref.arguments.as_slice()) {
             (false, _) => Layout::of_type(&field.type_ref, lookup, depth),
-            (true, [inner]) => Layout::of_type(inner, lookup, depth),
+            (true, [TypeArgument::Type(inner)]) => Layout::of_type(inner, lookup, depth),
             (true, _) => Layout::Unknown(Opaque::Unsupported),
         };
         Self {
@@ -406,7 +406,7 @@ mod tests {
             strukt("Route", vec![field("authorization", "u32", true)]),
         ];
         let route = TypeReference::new("Wrap", vec!["Route".into()]);
-        let type_ref = TypeReference::new("WithCommon", vec![route]);
+        let type_ref = TypeReference::new("WithCommon", vec![route.into()]);
         let layout = Layout::of_type(&type_ref, &lookup_in(&types), 0);
         assert_eq!(
             keyed(&layout),

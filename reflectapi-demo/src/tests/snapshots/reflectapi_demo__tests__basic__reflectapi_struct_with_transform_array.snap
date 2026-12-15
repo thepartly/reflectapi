@@ -1,9 +1,10 @@
 ---
 source: reflectapi-demo/src/tests/basic.rs
+assertion_line: 364
 expression: schema
 ---
 {
-  "format_version": 1,
+  "format_version": 2,
   "name": "",
   "functions": [
     {
@@ -59,7 +60,10 @@ expression: schema
             "name": "T"
           },
           {
-            "name": "N"
+            "name": "N",
+            "const": {
+              "name": "usize"
+            }
           }
         ],
         "fallback": {
@@ -83,8 +87,21 @@ expression: schema
       },
       {
         "kind": "primitive",
+        "name": "u64",
+        "description": "64-bit unsigned integer"
+      },
+      {
+        "kind": "primitive",
         "name": "u8",
         "description": "8-bit unsigned integer"
+      },
+      {
+        "kind": "primitive",
+        "name": "usize",
+        "description": "Machine-specific-bit unsigned integer",
+        "fallback": {
+          "name": "u64"
+        }
       }
     ]
   },
@@ -125,7 +142,10 @@ expression: schema
             "name": "T"
           },
           {
-            "name": "N"
+            "name": "N",
+            "const": {
+              "name": "usize"
+            }
           }
         ],
         "fallback": {
@@ -149,8 +169,21 @@ expression: schema
       },
       {
         "kind": "primitive",
+        "name": "u64",
+        "description": "64-bit unsigned integer"
+      },
+      {
+        "kind": "primitive",
         "name": "u8",
         "description": "8-bit unsigned integer"
+      },
+      {
+        "kind": "primitive",
+        "name": "usize",
+        "description": "Machine-specific-bit unsigned integer",
+        "fallback": {
+          "name": "u64"
+        }
       }
     ]
   }

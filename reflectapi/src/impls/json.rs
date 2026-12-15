@@ -33,8 +33,8 @@ where
         crate::TypeReference::new(
             reflectapi_type_hashmap(schema),
             vec![
-                K::reflectapi_input_type(schema),
-                V::reflectapi_input_type(schema),
+                K::reflectapi_input_type(schema).into(),
+                V::reflectapi_input_type(schema).into(),
             ],
         )
     }
@@ -49,8 +49,8 @@ where
         crate::TypeReference::new(
             reflectapi_type_hashmap(schema),
             vec![
-                K::reflectapi_output_type(schema),
-                V::reflectapi_output_type(schema),
+                K::reflectapi_output_type(schema).into(),
+                V::reflectapi_output_type(schema).into(),
             ],
         )
     }

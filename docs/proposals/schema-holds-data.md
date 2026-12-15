@@ -231,7 +231,7 @@ outside the schema's knowledge, as any custom `Serialize` is today. Its author
 would describe it through a mapping declared by the type (see "Left for
 later").
 
-### 5. Const arguments are documented
+### 5. Const arguments are values
 
 `TypeReference::arguments` says its entries are "references to actual types".
 But `[T; N]` is written as `std::array::Array<T, "N">`, as the
@@ -241,8 +241,31 @@ But `[T; N]` is written as `std::array::Array<T, "N">`, as the
 {"name": "std::array::Array", "arguments": [{"name": "u8"}, {"name": "3"}]}
 ```
 
-The doc comment says that an argument can be a const value. A reader that
-doesn't know `std::array::Array` follows its fallback to `Vec<T>`.
+A value written as a type's name is meaning held by convention: every reader
+must try to parse a name to tell, and every walk of the types sees `"3"` as
+one, renames included. An argument becomes a `TypeArgument`, a type or a
+const generic's value, and the value is written as its own:
+
+```json
+{"name": "std::array::Array", "arguments": [{"name": "u8"}, {"const": 3}]}
+```
+
+- **The definition says which parameters take values**, and of what type:
+  `std::array::Array` declares `{"name": "N", "const": {"name": "usize"}}`.
+- **`build()` checks every argument against its parameter**: a value where a
+  type belongs, a type where a value belongs, or a different number of them is
+  an error, so generators can rely on each argument being what its parameter
+  takes.
+- **The schema format becomes 2.** A format 1 reader fails on `{"const": 3}`,
+  so it refuses the schema by its version instead.
+- **Format 1 still reads.** A bare numeric name in an argument reads as the
+  value, since no type's name is a number.
+- **`TypeReference::arguments` is `Vec<TypeArgument>`**, a breaking change to
+  `reflectapi-schema`. Code that walks types reads `type_arguments()`, so a
+  value is never taken for a type.
+
+A reader that doesn't know `std::array::Array` follows its fallback to
+`Vec<T>`.
 
 ## Order
 
@@ -251,7 +274,8 @@ doesn't know `std::array::Array` follows its fallback to `Vec<T>`.
 2. #256 lands as `reflectapi::diff` (change 1).
 3. `Primitive.format` removed, and `contract::format` answers per format (changes 3
    and 4).
-4. Const arguments documented (change 5). This can happen at any point.
+4. Const arguments as values (change 5), with schema format 2. This can
+   happen at any point.
 
 `Bounded` comes back with changes 2 to 5, in #266.
 
@@ -299,12 +323,12 @@ struct PetsTagRequest {
 ### In the schema
 
 A primitive `reflectapi::Bounded`, with parameters `T`, `MIN` and `MAX` and
-fallback `T`. The limits are const arguments, as `[T; N]`'s `N` is
-(change 5):
+fallback `T`. `MIN` and `MAX` take `usize` values, and the limits are const
+arguments, as `[T; N]`'s `N` is (change 5):
 
 ```json
 {"name": "reflectapi::Bounded", "arguments": [
-  {"name": "std::string::String"}, {"name": "1"}, {"name": "32"}
+  {"name": "std::string::String"}, {"const": 1}, {"const": 32}
 ]}
 ```
 
@@ -342,7 +366,7 @@ its code, here is what it reports without them:
 
 | Change on an input | #256 without `contract::length` | Correct |
 |---|---|---|
-| `Bounded<String, 1, 32>` → `Bounded<String, 1, 64>` | breaking: the arguments `"32"` and `"64"` resolve to no type, so it reports a type change | compatible; breaking on an output |
+| `Bounded<String, 1, 32>` → `Bounded<String, 1, 64>` | breaking: it reports the changed argument as a type change | compatible; breaking on an output |
 | `String` → `Bounded<String, 1, 32>` | compatible: `Bounded` falls back to `String`, so it reports a rename | breaking; compatible on an output |
 
 ### Not chosen: limits as data in the schema
@@ -352,8 +376,8 @@ format. Each of its concerns is met without new data:
 
 - **Diff can't read the limits.** It reads them through `contract::length` once it
   shares a crate with that routine (changes 1 and 2).
-- **Readers see types named `"1"` and `"500"`.** That's the documented const
-  argument encoding, already used by arrays (change 5).
+- **Readers see types named `"1"` and `"500"`.** They see values instead,
+  `{"const": 1}` (change 5).
 - **It doesn't extend to patterns or numeric ranges.** Const generics take
   every integer type, signed ones included, so an integer range works the same
   way. A pattern is better as a named type, as `uuid::Uuid` is. Only float

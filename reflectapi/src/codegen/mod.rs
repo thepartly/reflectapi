@@ -210,7 +210,7 @@ fn bind_type_parameters(
         .parameters()
         .position(|parameter| parameter.name == child.name)
     {
-        if let Some(argument) = parent_reference.arguments.get(index) {
+        if let Some(argument) = parent_reference.type_argument(index) {
             return argument.clone();
         }
     }
@@ -219,7 +219,19 @@ fn bind_type_parameters(
         child
             .arguments
             .iter()
-            .map(|argument| bind_type_parameters(argument, parent, parent_reference))
+            .map(|argument| match argument {
+                // A parameter as an argument takes the parent's argument, which may be a const
+                // generic's value.
+                crate::TypeArgument::Type(argument) => parent
+                    .parameters()
+                    .position(|parameter| parameter.name == argument.name)
+                    .and_then(|index| parent_reference.arguments.get(index))
+                    .cloned()
+                    .unwrap_or_else(|| {
+                        bind_type_parameters(argument, parent, parent_reference).into()
+                    }),
+                value => value.clone(),
+            })
             .collect(),
     )
 }
@@ -235,8 +247,7 @@ fn flattened_external_open_enum(
         "std::option::Option" | "reflectapi::Option" | "std::boxed::Box"
     ) {
         return reference
-            .arguments
-            .first()
+            .type_argument(0)
             .and_then(|argument| flattened_external_open_enum(schema, argument, seen));
     }
     let ty = schema.output_types.get_type(&reference.name)?;
@@ -307,8 +318,7 @@ fn flattened_enum_fragments(
         "std::option::Option" | "reflectapi::Option" | "std::boxed::Box"
     ) {
         return reference
-            .arguments
-            .first()
+            .type_argument(0)
             .map_or(FlattenedEnumFragments::default(), |argument| {
                 flattened_enum_fragments(schema, argument, seen)
             });
@@ -506,7 +516,7 @@ mod enum_policy_tests {
             let mut schema = external_open_schema();
             let type_ref = crate::TypeReference::new("OpenExternal", vec![]);
             let type_ref = if optional {
-                crate::TypeReference::new("std::option::Option", vec![type_ref])
+                crate::TypeReference::new("std::option::Option", vec![type_ref.into()])
             } else {
                 type_ref
             };
@@ -548,7 +558,7 @@ mod enum_policy_tests {
             "value",
             crate::TypeReference::new(
                 "GenericAlias",
-                vec![crate::TypeReference::new("OpenExternal", vec![])],
+                vec![crate::TypeReference::new("OpenExternal", vec![]).into()],
             ),
         )]);
         schema.output_types.insert_type(envelope.into());
