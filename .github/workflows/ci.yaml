@@ -13,7 +13,7 @@ jobs:
     name: Rust format, lint, and test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       # Every job takes its tools from the flake's devShell: the pinned Rust
       # toolchain with the wasm32 target, biome, ruff, node, pnpm and uv.
       # nix-develop exports the shell's environment to every later step.
@@ -76,7 +76,7 @@ jobs:
       run:
         working-directory: reflectapi-demo/clients/typescript
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
       - uses: nicknovitski/nix-develop@9be7cfb4b10451d3390a75dc18ad0465bed4932a # v1.2.1
       - run: pnpm install --frozen-lockfile
@@ -112,7 +112,7 @@ jobs:
     env:
       UV_PYTHON: ${{ matrix.python-version }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
       - uses: nicknovitski/nix-develop@9be7cfb4b10451d3390a75dc18ad0465bed4932a # v1.2.1
       - name: Run tests
@@ -155,7 +155,7 @@ jobs:
       # These flags must accompany every uv invocation in this job.
       UV_RUN_ARGS: ${{ matrix.uv-run-args }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       # The Python codegen shells out to `ruff format`; different ruff
       # versions wrap long lines differently, so the snapshot-drift
       # check below is meaningless unless CI and local devs use the
