@@ -1,9 +1,10 @@
 ---
 source: reflectapi-demo/src/tests/serde.rs
+assertion_line: 487
 expression: schema
 ---
 {
-  "format_version": 1,
+  "format_version": 2,
   "name": "",
   "functions": [
     {

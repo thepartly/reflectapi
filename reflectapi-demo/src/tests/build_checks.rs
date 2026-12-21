@@ -96,3 +96,66 @@ fn a_module_named_like_a_root_is_fine_when_nothing_crosses_it() {
     );
     assert_eq!(errors, Vec::<String>::new());
 }
+
+/// Reflects as `reflectapi::Bounded<1, String, 5>`: a value where `T` takes a
+/// type, and a type where `MIN` takes a value.
+#[derive(serde::Deserialize)]
+struct Swapped;
+
+impl reflectapi::Input for Swapped {
+    fn reflectapi_input_type(schema: &mut reflectapi::Typespace) -> reflectapi::TypeReference {
+        <reflectapi::Bounded<String, 0, 1> as reflectapi::Input>::reflectapi_input_type(schema);
+        reflectapi::TypeReference::new(
+            "reflectapi::Bounded",
+            vec![
+                reflectapi::TypeArgument::Const(1),
+                "std::string::String".into(),
+                reflectapi::TypeArgument::Const(5),
+            ],
+        )
+    }
+}
+
+/// Reflects as `reflectapi::Bounded<String, 5>`, one argument short.
+#[derive(serde::Deserialize)]
+struct Short;
+
+impl reflectapi::Input for Short {
+    fn reflectapi_input_type(schema: &mut reflectapi::Typespace) -> reflectapi::TypeReference {
+        <reflectapi::Bounded<String, 0, 1> as reflectapi::Input>::reflectapi_input_type(schema);
+        reflectapi::TypeReference::new(
+            "reflectapi::Bounded",
+            vec![
+                "std::string::String".into(),
+                reflectapi::TypeArgument::Const(5),
+            ],
+        )
+    }
+}
+
+#[derive(serde::Deserialize, reflectapi::Input)]
+#[allow(dead_code)] // Only reflected.
+struct Misfits {
+    swapped: Swapped,
+    short: Short,
+    fits: reflectapi::Bounded<String, 1, 5>,
+    array: [u8; 3],
+}
+
+async fn misfits(_: (), _: Misfits, _: reflectapi::Empty) -> reflectapi::Empty {
+    reflectapi::Empty {}
+}
+
+#[test]
+fn arguments_that_dont_fit_their_parameters_are_refused() {
+    let errors = build_errors(reflectapi::Builder::new().route(misfits, |b| b.name("misfits")));
+    let misfits = "reflectapi_demo::tests::build_checks::Misfits";
+    assert_eq!(
+        errors,
+        [
+            format!("`{misfits}.short` gives `reflectapi::Bounded` 2 arguments, but it takes 3"),
+            format!("`{misfits}.swapped` gives `reflectapi::Bounded` a type for `MIN`, which takes a `usize` value"),
+            format!("`{misfits}.swapped` gives `reflectapi::Bounded` a value for `T`, which takes a type"),
+        ]
+    );
+}

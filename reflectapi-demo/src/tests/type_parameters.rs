@@ -71,7 +71,7 @@ fn a_parameter_reflection_erases_is_dropped() {
     else {
         panic!("expected an output type");
     };
-    let arguments: Vec<&str> = output.arguments().map(|a| a.name.as_str()).collect();
+    let arguments: Vec<&str> = output.type_arguments().map(|a| a.name.as_str()).collect();
     assert_eq!(arguments, ["u32"]);
     assert!(function.input_type().unwrap().arguments.is_empty());
 

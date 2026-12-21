@@ -30,7 +30,7 @@ pub(crate) fn naive_parse_as_type_reference(s: &str) -> TypeReference {
                         start = i + 1;
                         continue;
                     }
-                    parameters.push(naive_parse_as_type_reference(&s[start..i]));
+                    parameters.push(naive_parse_as_type_argument(&s[start..i]));
                     start = i + 1;
                 }
             }
@@ -39,7 +39,7 @@ pub(crate) fn naive_parse_as_type_reference(s: &str) -> TypeReference {
                     start = i + 1;
                     continue;
                 }
-                parameters.push(naive_parse_as_type_reference(&s[start..i]));
+                parameters.push(naive_parse_as_type_argument(&s[start..i]));
                 start = i + 1;
             }
             _ => {}
@@ -47,6 +47,14 @@ pub(crate) fn naive_parse_as_type_reference(s: &str) -> TypeReference {
     }
 
     TypeReference::new(name.trim(), parameters)
+}
+
+/// A type, or a const generic's value written as a literal, such as `32` in `Bounded<String, 1, 32>`.
+fn naive_parse_as_type_argument(s: &str) -> TypeArgument {
+    match s.trim().parse() {
+        Ok(value) => TypeArgument::Const(value),
+        Err(_) => naive_parse_as_type_reference(s).into(),
+    }
 }
 
 #[cfg(test)]
@@ -64,7 +72,10 @@ mod tests {
         let t = naive_parse_as_type_reference("Vec<Vec<T>>");
         assert_eq!(
             t,
-            TypeReference::new("Vec", vec![TypeReference::new("Vec", vec!["T".into()])])
+            TypeReference::new(
+                "Vec",
+                vec![TypeReference::new("Vec", vec!["T".into()]).into()]
+            )
         );
     }
 
@@ -76,8 +87,8 @@ mod tests {
             TypeReference::new(
                 "Vec",
                 vec![
-                    TypeReference::new("Vec", vec!["T".into()]),
-                    TypeReference::new("Vec", vec!["T".into()])
+                    TypeReference::new("Vec", vec!["T".into()]).into(),
+                    TypeReference::new("Vec", vec!["T".into()]).into()
                 ]
             )
         );
@@ -91,8 +102,8 @@ mod tests {
             TypeReference::new(
                 "Vec",
                 vec![
-                    TypeReference::new("Vec", vec!["T".into()]),
-                    TypeReference::new("Vec", vec!["T".into(), "U".into()])
+                    TypeReference::new("Vec", vec!["T".into()]).into(),
+                    TypeReference::new("Vec", vec!["T".into(), "U".into()]).into()
                 ]
             )
         );
@@ -106,8 +117,8 @@ mod tests {
             TypeReference::new(
                 "Vec",
                 vec![
-                    TypeReference::new("Vec", vec!["T".into(), "U".into()]),
-                    TypeReference::new("Vec", vec!["T".into(), "U".into()])
+                    TypeReference::new("Vec", vec!["T".into(), "U".into()]).into(),
+                    TypeReference::new("Vec", vec!["T".into(), "U".into()]).into()
                 ]
             )
         );

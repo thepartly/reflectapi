@@ -39,7 +39,7 @@ fn unwrap_pointers(type_ref: &TypeReference) -> TypeReference {
             | "std::sync::RwLock"
     ) && seen.insert(current.clone())
     {
-        match current.arguments.first() {
+        match current.type_argument(0) {
             Some(inner) => current = inner.clone(),
             None => break,
         }
@@ -199,8 +199,7 @@ fn substitute<'a>(
         if parameter.name() == inner.name {
             // An unbound parameter can be anything, including an Option.
             return origin
-                .arguments
-                .get(index)
+                .type_argument(index)
                 .cloned()
                 .unwrap_or_else(|| TypeReference::from("serde_json::Value"));
         }

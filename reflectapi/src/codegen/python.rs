@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::LazyLock;
 
 use crate::codegen::schema as schema_codegen;
-use crate::{Schema, TypeReference};
+use crate::{Schema, TypeArgument, TypeReference};
 use reflectapi_schema::{Function, OutputType, Type};
 
 /// Sanitize text for inclusion in a Python triple-quoted docstring.
@@ -692,7 +692,7 @@ fn collect_type_vars_from_type_ref(
     }
 
     // Process generic arguments
-    for arg in &type_ref.arguments {
+    for arg in type_ref.type_arguments() {
         collect_type_vars_from_type_ref(
             arg,
             _schema,
@@ -714,7 +714,7 @@ fn collect_generic_type_vars(
     if type_ref.arguments.is_empty() && is_probable_typevar(&type_ref.name) {
         out.insert(type_ref.name.clone());
     }
-    for arg in &type_ref.arguments {
+    for arg in type_ref.type_arguments() {
         collect_generic_type_vars(arg, out);
     }
 }
@@ -951,9 +951,9 @@ fn unwrap_flattened_wrappers(
     for field in unwrapped.fields.iter_mut().filter(|f| f.flattened()) {
         let is_option = (field.type_ref.name == "std::option::Option"
             || field.type_ref.name == "reflectapi::Option")
-            && field.type_ref.arguments.len() == 1;
+            && matches!(field.type_ref.arguments.as_slice(), [TypeArgument::Type(_)]);
         let target = if is_option {
-            &mut field.type_ref.arguments[0]
+            field.type_ref.arguments[0].as_type_mut().unwrap()
         } else {
             &mut field.type_ref
         };
@@ -977,12 +977,13 @@ fn unwrap_flattened_wrappers(
 }
 
 fn resolve_flattened_type_name(type_ref: &TypeReference) -> &str {
-    if (type_ref.name == "std::option::Option" || type_ref.name == "reflectapi::Option")
-        && !type_ref.arguments.is_empty()
-    {
-        &type_ref.arguments[0].name
-    } else {
-        &type_ref.name
+    match type_ref.type_argument(0) {
+        Some(inner)
+            if type_ref.name == "std::option::Option" || type_ref.name == "reflectapi::Option" =>
+        {
+            &inner.name
+        }
+        _ => &type_ref.name,
     }
 }
 
@@ -1337,8 +1338,7 @@ fn render_struct_with_flattened_tagged_enum(
                 let inner_name = if inner.type_ref.name == "std::boxed::Box" {
                     inner
                         .type_ref
-                        .arguments
-                        .first()
+                        .type_argument(0)
                         .map(|a| a.name.as_str())
                         .unwrap_or(&inner.type_ref.name)
                 } else {
@@ -1805,7 +1805,7 @@ fn validate_type_ref(
     }
 
     // Recursively check type arguments
-    for arg in &type_ref.arguments {
+    for arg in type_ref.type_arguments() {
         validate_type_ref(arg, defined_types, errors, context);
     }
 }
@@ -1851,7 +1851,7 @@ struct PythonGeneration {
 
 fn collect_type_refs(type_ref: &TypeReference, type_refs: &mut Vec<TypeReference>) {
     type_refs.push(type_ref.clone());
-    for argument in &type_ref.arguments {
+    for argument in type_ref.type_arguments() {
         collect_type_refs(argument, type_refs);
     }
 }
@@ -1887,9 +1887,17 @@ fn collect_concrete_type_refs(schema: &Schema) -> Vec<TypeReference> {
 fn type_ref_pascal_suffix(type_ref: &TypeReference) -> String {
     let mut suffix = python_class_name(&type_ref.name, &BTreeMap::new());
     for argument in &type_ref.arguments {
-        suffix.push_str(&type_ref_pascal_suffix(argument));
+        suffix.push_str(&type_arg_pascal_suffix(argument));
     }
     suffix
+}
+
+fn type_arg_pascal_suffix(argument: &TypeArgument) -> String {
+    match argument {
+        TypeArgument::Type(type_ref) => type_ref_pascal_suffix(type_ref),
+        TypeArgument::Const(value) => python_class_name(&value.to_string(), &BTreeMap::new()),
+        _ => unimplemented!("a type argument this generator doesn't know: {argument:?}"),
+    }
 }
 
 fn concrete_type_ref_name(type_ref: &TypeReference) -> String {
@@ -1899,7 +1907,7 @@ fn concrete_type_ref_name(type_ref: &TypeReference) -> String {
         type_ref
             .arguments
             .iter()
-            .map(type_ref_pascal_suffix)
+            .map(type_arg_pascal_suffix)
             .collect::<Vec<_>>()
             .join("")
     )
@@ -1907,10 +1915,10 @@ fn concrete_type_ref_name(type_ref: &TypeReference) -> String {
 
 fn substitute_type_params(
     type_ref: &TypeReference,
-    substitutions: &BTreeMap<String, TypeReference>,
+    substitutions: &BTreeMap<String, TypeArgument>,
 ) -> TypeReference {
     if type_ref.arguments.is_empty() {
-        if let Some(substitution) = substitutions.get(&type_ref.name) {
+        if let Some(TypeArgument::Type(substitution)) = substitutions.get(&type_ref.name) {
             return substitution.clone();
         }
     }
@@ -1920,7 +1928,15 @@ fn substitute_type_params(
         type_ref
             .arguments
             .iter()
-            .map(|argument| substitute_type_params(argument, substitutions))
+            .map(|argument| match argument {
+                // A parameter as an argument takes its argument, which may be a const generic's
+                // value.
+                TypeArgument::Type(argument) => match substitutions.get(&argument.name) {
+                    Some(substitution) if argument.arguments.is_empty() => substitution.clone(),
+                    _ => substitute_type_params(argument, substitutions).into(),
+                },
+                value => value.clone(),
+            })
             .collect(),
     )
 }
@@ -1929,7 +1945,7 @@ fn concrete_struct_from_type_ref(
     type_ref: &TypeReference,
     struct_def: &reflectapi_schema::Struct,
 ) -> reflectapi_schema::Struct {
-    let substitutions: BTreeMap<String, TypeReference> = struct_def
+    let substitutions: BTreeMap<String, TypeArgument> = struct_def
         .parameters
         .iter()
         .zip(type_ref.arguments.iter())
@@ -4070,7 +4086,11 @@ fn rename_type_ref(type_ref: &mut TypeReference, rename_map: &BTreeMap<String, S
             type_ref.name = new_name.clone();
         }
     }
-    for arg in &mut type_ref.arguments {
+    for arg in type_ref
+        .arguments
+        .iter_mut()
+        .filter_map(TypeArgument::as_type_mut)
+    {
         rename_type_ref(arg, rename_map);
     }
 }
@@ -4132,7 +4152,7 @@ fn infer_enum_generic_params(enum_def: &reflectapi_schema::Enum, schema: &Schema
         {
             out.insert(tr.name.clone());
         }
-        for arg in &tr.arguments {
+        for arg in tr.type_arguments() {
             visit_typevars(arg, schema, out);
         }
     }
@@ -5508,7 +5528,7 @@ fn render_internally_tagged_enum(
 
                 // Handle Box<T> by looking inside the Box to find the actual struct
                 if inner_type_name == "std::boxed::Box" {
-                    if let Some(boxed_arg) = inner_field.type_ref.arguments.first() {
+                    if let Some(boxed_arg) = inner_field.type_ref.type_argument(0) {
                         inner_type_name = &boxed_arg.name;
                     } else {
                         return Err(anyhow::anyhow!(
@@ -6619,6 +6639,29 @@ fn map_external_type_to_python(type_name: &str) -> String {
 }
 
 // Type substitution function - handles TypeReference to Python type conversion
+/// A type argument as Python writes it: a type, or a const generic's value as a literal.
+fn type_arg_to_python_type(
+    argument: &TypeArgument,
+    schema: &Schema,
+    implemented_types: &BTreeMap<String, String>,
+    class_names: &BTreeMap<String, String>,
+    active_generics: &[String],
+    used_type_vars: &mut BTreeSet<String>,
+) -> anyhow::Result<String> {
+    match argument {
+        TypeArgument::Type(type_ref) => type_ref_to_python_type(
+            type_ref,
+            schema,
+            implemented_types,
+            class_names,
+            active_generics,
+            used_type_vars,
+        ),
+        TypeArgument::Const(value) => Ok(value.to_string()),
+        _ => anyhow::bail!("a type argument this generator doesn't know: {argument:?}"),
+    }
+}
+
 fn type_ref_to_python_type(
     type_ref: &TypeReference,
     schema: &Schema,
@@ -6696,7 +6739,7 @@ fn type_ref_to_python_type(
         // Only substitute if we have known generic type parameters
         if !type_params.is_empty() {
             for (param, arg) in type_params.iter().zip(type_ref.arguments.iter()) {
-                let resolved_arg = type_ref_to_python_type(
+                let resolved_arg = type_arg_to_python_type(
                     arg,
                     schema,
                     implemented_types,
@@ -6714,7 +6757,7 @@ fn type_ref_to_python_type(
                 .arguments
                 .iter()
                 .map(|arg| {
-                    type_ref_to_python_type(
+                    type_arg_to_python_type(
                         arg,
                         schema,
                         implemented_types,
@@ -6798,7 +6841,7 @@ fn type_ref_to_python_type(
                 .arguments
                 .iter()
                 .map(|arg| {
-                    type_ref_to_python_type(
+                    type_arg_to_python_type(
                         arg,
                         schema,
                         implemented_types,
@@ -8800,10 +8843,10 @@ fn monomorphize_flatten_generics(schema: &mut Schema) -> anyhow::Result<()> {
         }
         // serde unwraps Option in flatten position, so a flattened
         // `Option<T>` still requires monomorphization.
-        if (type_ref.name == "std::option::Option" || type_ref.name == "reflectapi::Option")
-            && !type_ref.arguments.is_empty()
-        {
-            return flattened_target_is_typevar(&type_ref.arguments[0], params);
+        if type_ref.name == "std::option::Option" || type_ref.name == "reflectapi::Option" {
+            if let Some(inner) = type_ref.type_argument(0) {
+                return flattened_target_is_typevar(inner, params);
+            }
         }
         false
     }
@@ -8851,8 +8894,7 @@ fn monomorphize_flatten_generics(schema: &mut Schema) -> anyhow::Result<()> {
         if tr.arguments.is_empty() && typevars.contains(tr.name.as_str()) {
             return true;
         }
-        tr.arguments
-            .iter()
+        tr.type_arguments()
             .any(|a| ref_tree_contains_typevar(a, typevars))
     }
     fn ref_uses_marked_with_typevar(
@@ -8868,15 +8910,13 @@ fn monomorphize_flatten_generics(schema: &mut Schema) -> anyhow::Result<()> {
         // gets removed in step 6, and the wrapper's ref dangles.
         if marked.contains(&type_ref.name)
             && type_ref
-                .arguments
-                .iter()
+                .type_arguments()
                 .any(|a| ref_tree_contains_typevar(a, typevars))
         {
             return true;
         }
         type_ref
-            .arguments
-            .iter()
+            .type_arguments()
             .any(|a| ref_uses_marked_with_typevar(a, marked, typevars))
     }
     loop {
@@ -8930,7 +8970,7 @@ fn monomorphize_flatten_generics(schema: &mut Schema) -> anyhow::Result<()> {
     //    the inner ref is normalized first, so the outer's key is
     //    `(OuterMarked, [InnerMarked_I_D, C])` — concrete on both
     //    sides.
-    let mut concrete: BTreeMap<(String, Vec<TypeReference>), String> = BTreeMap::new();
+    let mut concrete: BTreeMap<(String, Vec<TypeArgument>), String> = BTreeMap::new();
     let mut registered: BTreeSet<String> = BTreeSet::new();
 
     /// A type-ref is "concrete" if it resolves to a real schema type,
@@ -8952,21 +8992,24 @@ fn monomorphize_flatten_generics(schema: &mut Schema) -> anyhow::Result<()> {
             return false;
         }
         type_ref
-            .arguments
-            .iter()
+            .type_arguments()
             .all(|a| is_concrete(a, schema, registered))
     }
 
     fn normalize_marked_refs(
         type_ref: &mut TypeReference,
         marked: &BTreeSet<String>,
-        concrete: &mut BTreeMap<(String, Vec<TypeReference>), String>,
+        concrete: &mut BTreeMap<(String, Vec<TypeArgument>), String>,
         registered: &mut BTreeSet<String>,
         schema: &Schema,
     ) -> anyhow::Result<()> {
         // Bottom-up: arguments first, so this ref's args are already
         // resolved by the time we form the lookup key.
-        for a in type_ref.arguments.iter_mut() {
+        for a in type_ref
+            .arguments
+            .iter_mut()
+            .filter_map(TypeArgument::as_type_mut)
+        {
             normalize_marked_refs(a, marked, concrete, registered, schema)?;
         }
         if !marked.contains(&type_ref.name) || type_ref.arguments.is_empty() {
@@ -8979,8 +9022,7 @@ fn monomorphize_flatten_generics(schema: &mut Schema) -> anyhow::Result<()> {
         // generic resolves to a concrete instantiation, the
         // substituted args will be concrete and we'll register then.
         if !type_ref
-            .arguments
-            .iter()
+            .type_arguments()
             .all(|a| is_concrete(a, schema, registered))
         {
             return Ok(());
@@ -9117,7 +9159,7 @@ fn monomorphize_flatten_generics(schema: &mut Schema) -> anyhow::Result<()> {
     //     under both keys' lookups — exactly the silent-data-loss
     //     class of bug we're trying to prevent.
     {
-        let mut seen: BTreeMap<&String, &(String, Vec<TypeReference>)> = BTreeMap::new();
+        let mut seen: BTreeMap<&String, &(String, Vec<TypeArgument>)> = BTreeMap::new();
         for (key, mangled) in concrete.iter() {
             if let Some(prev) = seen.insert(mangled, key) {
                 anyhow::bail!(
@@ -9172,7 +9214,7 @@ fn monomorphize_flatten_generics(schema: &mut Schema) -> anyhow::Result<()> {
     // 5. Rewrite every type reference of the form `Marked<args>` to the
     //    mangled name with no args.
     struct Rewriter<'a> {
-        table: &'a BTreeMap<(String, Vec<TypeReference>), String>,
+        table: &'a BTreeMap<(String, Vec<TypeArgument>), String>,
     }
     impl<'a> Visitor for Rewriter<'a> {
         type Output = ();
@@ -9183,7 +9225,11 @@ fn monomorphize_flatten_generics(schema: &mut Schema) -> anyhow::Result<()> {
             // Recurse into args first so inner refs resolve before outer
             // lookup. Cleared args after the outer match means leaf-first
             // is fine here too.
-            for a in type_ref.arguments.iter_mut() {
+            for a in type_ref
+                .arguments
+                .iter_mut()
+                .filter_map(TypeArgument::as_type_mut)
+            {
                 let _ = self.visit_type_ref(a);
             }
             let key = (type_ref.name.clone(), type_ref.arguments.clone());
@@ -9237,7 +9283,7 @@ fn debug_assert_monomorphization_invariants(
     // Walk every type ref reachable from functions and types.
     fn walk_ref<F: FnMut(&TypeReference)>(tr: &TypeReference, f: &mut F) {
         f(tr);
-        for a in &tr.arguments {
+        for a in tr.type_arguments() {
             walk_ref(a, f);
         }
     }
@@ -9346,8 +9392,15 @@ fn debug_assert_monomorphization_invariants(
 /// truncated class definition and the un-truncated dotted-path
 /// reference), hash the suffix here. Same hash on both sides → all
 /// references stay consistent.
-fn mangle_monomorphized_name(struct_name: &str, args: &[TypeReference]) -> String {
-    fn arg_suffix(arg: &TypeReference) -> String {
+fn mangle_monomorphized_name(struct_name: &str, args: &[TypeArgument]) -> String {
+    fn arg_suffix(arg: &TypeArgument) -> String {
+        match arg {
+            TypeArgument::Type(arg) => type_suffix(arg),
+            TypeArgument::Const(value) => value.to_string(),
+            _ => unimplemented!("a type argument this generator doesn't know: {arg:?}"),
+        }
+    }
+    fn type_suffix(arg: &TypeReference) -> String {
         // Run the arg name through the same destutter the rest of
         // the class-name pipeline uses. Without this, a type like
         // `uuid::Uuid` produces the suffix `uuid_Uuid`, which then
@@ -9821,7 +9874,7 @@ mod tests {
     }
 
     fn tref_args(name: &str, args: Vec<TypeReference>) -> TypeReference {
-        TypeReference::new(name, args)
+        TypeReference::new(name, args.into_iter().map(Into::into).collect())
     }
 
     #[test]
@@ -9829,8 +9882,8 @@ mod tests {
         // The pre-fix mangler used only the leaf, so a::Sample and
         // b::Sample collided and one struct's fields were silently
         // dropped (cf. test_generic_flatten_leaf_collision).
-        let m1 = mangle_monomorphized_name("Wrap", &[tref("a::Sample")]);
-        let m2 = mangle_monomorphized_name("Wrap", &[tref("b::Sample")]);
+        let m1 = mangle_monomorphized_name("Wrap", &[tref("a::Sample").into()]);
+        let m2 = mangle_monomorphized_name("Wrap", &[tref("b::Sample").into()]);
         assert_ne!(
             m1, m2,
             "same-leaf args from distinct namespaces must mangle distinctly"
@@ -9839,9 +9892,9 @@ mod tests {
 
     #[test]
     fn mangler_distinguishes_arity_and_order() {
-        let foo_bar = mangle_monomorphized_name("Wrap", &[tref("Foo"), tref("Bar")]);
-        let bar_foo = mangle_monomorphized_name("Wrap", &[tref("Bar"), tref("Foo")]);
-        let foo_only = mangle_monomorphized_name("Wrap", &[tref("Foo")]);
+        let foo_bar = mangle_monomorphized_name("Wrap", &[tref("Foo").into(), tref("Bar").into()]);
+        let bar_foo = mangle_monomorphized_name("Wrap", &[tref("Bar").into(), tref("Foo").into()]);
+        let foo_only = mangle_monomorphized_name("Wrap", &[tref("Foo").into()]);
         assert_ne!(foo_bar, bar_foo, "arg order must affect mangling");
         assert_ne!(foo_bar, foo_only, "arity must affect mangling");
     }
@@ -9850,9 +9903,11 @@ mod tests {
     fn mangler_distinguishes_nested_args() {
         // Foo<Vec<Bar>> vs Foo<Bar> — the latter is a single concrete
         // arg, the former wraps. The mangler must not collapse them.
-        let plain = mangle_monomorphized_name("Wrap", &[tref("Bar")]);
-        let nested =
-            mangle_monomorphized_name("Wrap", &[tref_args("std::vec::Vec", vec![tref("Bar")])]);
+        let plain = mangle_monomorphized_name("Wrap", &[tref("Bar").into()]);
+        let nested = mangle_monomorphized_name(
+            "Wrap",
+            &[tref_args("std::vec::Vec", vec![tref("Bar")]).into()],
+        );
         assert_ne!(plain, nested);
     }
 
@@ -9869,8 +9924,9 @@ mod tests {
                 tref_args(
                     "another::very::long::module::path::InnerWrapper",
                     vec![tref("nested::module::ConcreteTypeName")],
-                ),
-                tref("yet::another::module::path::SecondArg"),
+                )
+                .into(),
+                tref("yet::another::module::path::SecondArg").into(),
             ],
         );
         let pascal_len = super::pascal_case_len(&deep);

@@ -1708,7 +1708,7 @@ fn type_implements_default(
         type_ref.name.as_str(),
         "std::boxed::Box" | "std::rc::Rc" | "std::sync::Arc"
     ) {
-        match type_ref.arguments.first() {
+        match type_ref.type_argument(0) {
             Some(inner) => type_ref = inner,
             None => return true,
         }
@@ -2013,7 +2013,7 @@ fn __type_ref_to_ts_ref(
 }
 
 fn __type_args_to_ts_ref(
-    type_params: &[crate::TypeReference],
+    type_params: &[crate::TypeArgument],
     schema: &crate::Schema,
     implemented_types: &HashMap<String, String>,
     type_name_depth: usize,
@@ -2021,8 +2021,8 @@ fn __type_args_to_ts_ref(
 ) -> String {
     let p = type_params
         .iter()
-        .map(|type_ref| {
-            __type_ref_to_ts_ref(type_ref, schema, implemented_types, type_name_depth, parent)
+        .map(|argument| {
+            __type_arg_to_ts_ref(argument, schema, implemented_types, type_name_depth, parent)
         })
         .collect::<Vec<_>>()
         .join(", ");
@@ -2030,6 +2030,23 @@ fn __type_args_to_ts_ref(
         p
     } else {
         format!("<{p}>")
+    }
+}
+
+/// A type argument as Rust writes it: a type, or a const generic's value as a literal.
+fn __type_arg_to_ts_ref(
+    argument: &crate::TypeArgument,
+    schema: &crate::Schema,
+    implemented_types: &HashMap<String, String>,
+    type_name_depth: usize,
+    parent: Option<&crate::Type>,
+) -> String {
+    match argument {
+        crate::TypeArgument::Type(type_ref) => {
+            __type_ref_to_ts_ref(type_ref, schema, implemented_types, type_name_depth, parent)
+        }
+        crate::TypeArgument::Const(value) => value.to_string(),
+        _ => unimplemented!("a type argument this generator doesn't know: {argument:?}"),
     }
 }
 
@@ -2079,7 +2096,7 @@ fn __resolve_type_ref(
         .map(|(param, argument)| {
             (
                 param.name.as_str(),
-                __type_ref_to_ts_ref(argument, schema, implemented_types, type_name_depth, parent),
+                __type_arg_to_ts_ref(argument, schema, implemented_types, type_name_depth, parent),
             )
         })
         .collect::<Vec<_>>();

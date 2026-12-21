@@ -45,8 +45,8 @@ where
         crate::TypeReference::new(
             reflectapi_type_indexmap(schema),
             vec![
-                K::reflectapi_input_type(schema),
-                V::reflectapi_input_type(schema),
+                K::reflectapi_input_type(schema).into(),
+                V::reflectapi_input_type(schema).into(),
             ],
         )
     }
@@ -62,8 +62,8 @@ where
         crate::TypeReference::new(
             reflectapi_type_indexmap(schema),
             vec![
-                K::reflectapi_output_type(schema),
-                V::reflectapi_output_type(schema),
+                K::reflectapi_output_type(schema).into(),
+                V::reflectapi_output_type(schema).into(),
             ],
         )
     }
@@ -77,7 +77,7 @@ where
     fn reflectapi_input_type(schema: &mut crate::Typespace) -> crate::TypeReference {
         crate::TypeReference::new(
             reflectapi_type_indexset(schema),
-            vec![V::reflectapi_input_type(schema)],
+            vec![V::reflectapi_input_type(schema).into()],
         )
     }
 }
@@ -90,7 +90,7 @@ where
     fn reflectapi_output_type(schema: &mut crate::Typespace) -> crate::TypeReference {
         crate::TypeReference::new(
             reflectapi_type_indexset(schema),
-            vec![V::reflectapi_output_type(schema)],
+            vec![V::reflectapi_output_type(schema).into()],
         )
     }
 }
